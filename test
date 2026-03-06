@@ -1,0 +1,65 @@
+# 1) 排查为什么 /v1/responses 返回 Service temporarily unavailable
+KEY='sk-505f6a9fa96c0c0e32dde18cf78fd5784cca9a0bdb15a1983c6c6fcf350d2463'
+source /etc/sub2api/sub2api.env
+export PGPASSWORD="$DATABASE_PASSWORD"
+
+psql -h "$DATABASE_HOST" -p "$DATABASE_PORT" -U "$DATABASE_USER" -d "$DATABASE_DBNAME" <<SQL
+-- 1. key 绑定信息
+SELECT id,name,status,group_id
+FROM api_keys
+WHERE key='${KEY}' AND deleted_at IS NULL;
+
+-- 2. key 对应分组绑定的账号
+WITH k AS (
+  SELECT group_id FROM api_keys WHERE key='${KEY}' AND deleted_at IS NULL LIMIT 1
+)
+SELECT a.id,a.name,a.platform,a.status,a.schedulable,a.deleted_at,
+       a.rate_limit_reset_at,a.overload_until,a.temp_unschedulable_until,
+       a.credentials->'model_mapping' AS model_mapping
+FROM k
+JOIN account_groups ag ON ag.group_id=k.group_id
+JOIN accounts a ON a.id=ag.account_id
+ORDER BY ag.priority,a.id;
+
+-- 3. 全部 openai 账号状态
+SELECT id,name,status,schedulable,deleted_at,credentials->'model_mapping' AS model_mapping
+FROM accounts
+WHERE platform='openai'
+ORDER BY id;
+SQL
+
+# 2) 一键临时修复（仅在上面确认账号/绑定异常时执行）
+KEY='sk-505f6a9fa96c0c0e32dde18cf78fd5784cca9a0bdb15a1983c6c6fcf350d2463'
+source /etc/sub2api/sub2api.env
+export PGPASSWORD="$DATABASE_PASSWORD"
+
+psql -h "$DATABASE_HOST" -p "$DATABASE_PORT" -U "$DATABASE_USER" -d "$DATABASE_DBNAME" <<SQL
+-- 激活第一个 openai 账号
+UPDATE accounts
+SET status='active', schedulable=true
+WHERE id=(SELECT id FROM accounts WHERE platform='openai' AND deleted_at IS NULL ORDER BY id LIMIT 1);
+
+-- 去掉 model_mapping 限制（允许所有模型）
+UPDATE accounts
+SET credentials = COALESCE(credentials,'{}'::jsonb) - 'model_mapping'
+WHERE id=(SELECT id FROM accounts WHERE platform='openai' AND deleted_at IS NULL ORDER BY id LIMIT 1);
+
+-- 绑定到该 key 的 group
+INSERT INTO account_groups (account_id, group_id, priority, created_at)
+SELECT
+  (SELECT id FROM accounts WHERE platform='openai' AND deleted_at IS NULL ORDER BY id LIMIT 1),
+  (SELECT group_id FROM api_keys WHERE key='${KEY}' AND deleted_at IS NULL LIMIT 1),
+  50, NOW()
+ON CONFLICT (account_id, group_id) DO NOTHING;
+SQL
+
+systemctl restart sub2api
+
+# 3) 验证
+curl http://127.0.0.1:8080/v1/responses \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${KEY}" \
+  -d '{
+    "model": "gpt-5.3-codex",
+    "input": [{"role":"user","content":[{"type":"input_text","text":"hi"}]}]
+  }'
