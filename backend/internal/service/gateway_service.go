@@ -2518,46 +2518,14 @@ func (s *GatewayService) selectAccountForModelWithPlatform(ctx context.Context, 
 		}
 	}
 
-	// 3. 按优先级+最久未用选择（考虑模型支持）
-	var selected *Account
-	for i := range accounts {
-		acc := &accounts[i]
-		if _, excluded := excludedIDs[acc.ID]; excluded {
-			continue
-		}
-		// Scheduler snapshots can be temporarily stale; re-check schedulability here to
-		// avoid selecting accounts that were recently rate-limited/overloaded.
-		if !acc.IsSchedulable() {
-			continue
-		}
-		if requestedModel != "" && !s.isModelSupportedByAccountWithContext(ctx, acc, requestedModel) {
-			continue
-		}
-		if !acc.IsSchedulableForModelWithContext(ctx, requestedModel) {
-			continue
-		}
-		if selected == nil {
-			selected = acc
-			continue
-		}
-		if acc.Priority < selected.Priority {
-			selected = acc
-		} else if acc.Priority == selected.Priority {
-			switch {
-			case acc.LastUsedAt == nil && selected.LastUsedAt != nil:
-				selected = acc
-			case acc.LastUsedAt != nil && selected.LastUsedAt == nil:
-				// keep selected (never used is preferred)
-			case acc.LastUsedAt == nil && selected.LastUsedAt == nil:
-				if preferOAuth && acc.Type != selected.Type && acc.Type == AccountTypeOAuth {
-					selected = acc
-				}
-			default:
-				if acc.LastUsedAt.Before(*selected.LastUsedAt) {
-					selected = acc
-				}
-			}
-		}
+	// 3. 两阶段选择：优先子号，子号全不可用时再用母号
+	// Phase 1: 从子号候选中选择
+	selected := s.selectBestFromSlice(ctx, accounts, excludedIDs, requestedModel, preferOAuth, func(acc *Account) bool {
+		return acc.IsChildAccount()
+	})
+	// Phase 2: 子号全部不可用时，从母号候选中选择
+	if selected == nil {
+		selected = s.selectBestFromSlice(ctx, accounts, excludedIDs, requestedModel, preferOAuth, nil)
 	}
 
 	if selected == nil {
@@ -2632,52 +2600,21 @@ func (s *GatewayService) selectAccountWithMixedScheduling(ctx context.Context, g
 			}
 		}
 
-		var selected *Account
-		for i := range accounts {
-			acc := &accounts[i]
+		routingFilter := func(acc *Account) bool {
 			if _, ok := routingSet[acc.ID]; !ok {
-				continue
+				return false
 			}
-			if _, excluded := excludedIDs[acc.ID]; excluded {
-				continue
-			}
-			// Scheduler snapshots can be temporarily stale; re-check schedulability here to
-			// avoid selecting accounts that were recently rate-limited/overloaded.
-			if !acc.IsSchedulable() {
-				continue
-			}
-			// 过滤：原生平台直接通过，antigravity 需要启用混合调度
 			if acc.Platform == PlatformAntigravity && !acc.IsMixedSchedulingEnabled() {
-				continue
+				return false
 			}
-			if requestedModel != "" && !s.isModelSupportedByAccountWithContext(ctx, acc, requestedModel) {
-				continue
-			}
-			if !acc.IsSchedulableForModelWithContext(ctx, requestedModel) {
-				continue
-			}
-			if selected == nil {
-				selected = acc
-				continue
-			}
-			if acc.Priority < selected.Priority {
-				selected = acc
-			} else if acc.Priority == selected.Priority {
-				switch {
-				case acc.LastUsedAt == nil && selected.LastUsedAt != nil:
-					selected = acc
-				case acc.LastUsedAt != nil && selected.LastUsedAt == nil:
-					// keep selected (never used is preferred)
-				case acc.LastUsedAt == nil && selected.LastUsedAt == nil:
-					if preferOAuth && acc.Platform == PlatformGemini && selected.Platform == PlatformGemini && acc.Type != selected.Type && acc.Type == AccountTypeOAuth {
-						selected = acc
-					}
-				default:
-					if acc.LastUsedAt.Before(*selected.LastUsedAt) {
-						selected = acc
-					}
-				}
-			}
+			return true
+		}
+		// 两阶段选择：优先子号
+		selected := s.selectBestFromSlice(ctx, accounts, excludedIDs, requestedModel, preferOAuth, func(acc *Account) bool {
+			return routingFilter(acc) && acc.IsChildAccount()
+		})
+		if selected == nil {
+			selected = s.selectBestFromSlice(ctx, accounts, excludedIDs, requestedModel, preferOAuth, routingFilter)
 		}
 
 		if selected != nil {
@@ -2725,20 +2662,56 @@ func (s *GatewayService) selectAccountWithMixedScheduling(ctx context.Context, g
 		}
 	}
 
-	// 3. 按优先级+最久未用选择（考虑模型支持和混合调度）
+	// 3. 两阶段选择：优先子号，子号全不可用时再用母号（考虑混合调度）
+	mixedFilter := func(acc *Account) bool {
+		return acc.Platform != PlatformAntigravity || acc.IsMixedSchedulingEnabled()
+	}
+	// Phase 1: 从子号候选中选择
+	selected := s.selectBestFromSlice(ctx, accounts, excludedIDs, requestedModel, preferOAuth, func(acc *Account) bool {
+		return mixedFilter(acc) && acc.IsChildAccount()
+	})
+	// Phase 2: 子号全部不可用时，从母号候选中选择
+	if selected == nil {
+		selected = s.selectBestFromSlice(ctx, accounts, excludedIDs, requestedModel, preferOAuth, mixedFilter)
+	}
+
+	if selected == nil {
+		if requestedModel != "" {
+			return nil, fmt.Errorf("no available accounts supporting model: %s", requestedModel)
+		}
+		return nil, errors.New("no available accounts")
+	}
+
+	// 4. 建立粘性绑定
+	if sessionHash != "" && s.cache != nil {
+		if err := s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), sessionHash, selected.ID, stickySessionTTL); err != nil {
+			logger.LegacyPrintf("service.gateway", "set session account failed: session=%s account_id=%d err=%v", sessionHash, selected.ID, err)
+		}
+	}
+
+	return selected, nil
+}
+
+// selectBestFromSlice 从候选账号切片中按 Priority+LRU 算法选择最佳账号。
+// filterFn 用于附加过滤（如平台检查），返回 false 则跳过该账号。
+func (s *GatewayService) selectBestFromSlice(
+	ctx context.Context,
+	candidates []Account,
+	excludedIDs map[int64]struct{},
+	requestedModel string,
+	preferOAuth bool,
+	filterFn func(acc *Account) bool,
+) *Account {
 	var selected *Account
-	for i := range accounts {
-		acc := &accounts[i]
+	for i := range candidates {
+		acc := &candidates[i]
 		if _, excluded := excludedIDs[acc.ID]; excluded {
 			continue
 		}
-		// Scheduler snapshots can be temporarily stale; re-check schedulability here to
-		// avoid selecting accounts that were recently rate-limited/overloaded.
 		if !acc.IsSchedulable() {
 			continue
 		}
-		// 过滤：原生平台直接通过，antigravity 需要启用混合调度
-		if acc.Platform == PlatformAntigravity && !acc.IsMixedSchedulingEnabled() {
+		if filterFn != nil && !filterFn(acc) {
 			continue
 		}
 		if requestedModel != "" && !s.isModelSupportedByAccountWithContext(ctx, acc, requestedModel) {
@@ -2760,7 +2733,7 @@ func (s *GatewayService) selectAccountWithMixedScheduling(ctx context.Context, g
 			case acc.LastUsedAt != nil && selected.LastUsedAt == nil:
 				// keep selected (never used is preferred)
 			case acc.LastUsedAt == nil && selected.LastUsedAt == nil:
-				if preferOAuth && acc.Platform == PlatformGemini && selected.Platform == PlatformGemini && acc.Type != selected.Type && acc.Type == AccountTypeOAuth {
+				if preferOAuth && acc.Type != selected.Type && acc.Type == AccountTypeOAuth {
 					selected = acc
 				}
 			default:
@@ -2770,22 +2743,7 @@ func (s *GatewayService) selectAccountWithMixedScheduling(ctx context.Context, g
 			}
 		}
 	}
-
-	if selected == nil {
-		if requestedModel != "" {
-			return nil, fmt.Errorf("no available accounts supporting model: %s", requestedModel)
-		}
-		return nil, errors.New("no available accounts")
-	}
-
-	// 4. 建立粘性绑定
-	if sessionHash != "" && s.cache != nil {
-		if err := s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), sessionHash, selected.ID, stickySessionTTL); err != nil {
-			logger.LegacyPrintf("service.gateway", "set session account failed: session=%s account_id=%d err=%v", sessionHash, selected.ID, err)
-		}
-	}
-
-	return selected, nil
+	return selected
 }
 
 // isModelSupportedByAccountWithContext 根据账户平台检查模型支持（带 context）

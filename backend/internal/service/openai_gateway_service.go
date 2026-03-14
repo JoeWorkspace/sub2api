@@ -1276,6 +1276,14 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 	startTime time.Time,
 ) (*OpenAIForwardResult, error) {
 	if account != nil && account.Type == AccountTypeOAuth {
+		normalizedBody, normalized, err := normalizeOpenAIPassthroughOAuthBody(body)
+		if err != nil {
+			return nil, err
+		}
+		if normalized {
+			body = normalizedBody
+			reqStream = true
+		}
 		if rejectReason := detectOpenAIPassthroughInstructionsRejectReason(reqModel, body); rejectReason != "" {
 			rejectMsg := "OpenAI codex passthrough requires a non-empty instructions field"
 			setOpsUpstreamError(c, http.StatusForbidden, rejectMsg, "")
@@ -1297,15 +1305,6 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 				},
 			})
 			return nil, fmt.Errorf("openai passthrough rejected before upstream: %s", rejectReason)
-		}
-
-		normalizedBody, normalized, err := normalizeOpenAIPassthroughOAuthBody(body)
-		if err != nil {
-			return nil, err
-		}
-		if normalized {
-			body = normalizedBody
-			reqStream = true
 		}
 	}
 
@@ -2965,34 +2964,55 @@ func extractOpenAIRequestMetaFromBody(body []byte) (model string, stream bool, p
 }
 
 // normalizeOpenAIPassthroughOAuthBody 将透传 OAuth 请求体收敛为旧链路关键行为：
-// 1) store=false 2) stream=true
+// 1) store=false 2) stream=true 3) ensure instructions exists
+// 4) normalize string input to list 5) drop unsupported output token limit fields
 func normalizeOpenAIPassthroughOAuthBody(body []byte) ([]byte, bool, error) {
 	if len(body) == 0 {
 		return body, false, nil
 	}
 
-	normalized := body
+	var reqBody map[string]any
+	if err := json.Unmarshal(body, &reqBody); err != nil {
+		return body, false, fmt.Errorf("normalize passthrough body parse: %w", err)
+	}
+
 	changed := false
-
-	if store := gjson.GetBytes(normalized, "store"); !store.Exists() || store.Type != gjson.False {
-		next, err := sjson.SetBytes(normalized, "store", false)
-		if err != nil {
-			return body, false, fmt.Errorf("normalize passthrough body store=false: %w", err)
-		}
-		normalized = next
+	if v, ok := reqBody["store"].(bool); !ok || v {
+		reqBody["store"] = false
 		changed = true
 	}
-
-	if stream := gjson.GetBytes(normalized, "stream"); !stream.Exists() || stream.Type != gjson.True {
-		next, err := sjson.SetBytes(normalized, "stream", true)
-		if err != nil {
-			return body, false, fmt.Errorf("normalize passthrough body stream=true: %w", err)
-		}
-		normalized = next
+	if v, ok := reqBody["stream"].(bool); !ok || !v {
+		reqBody["stream"] = true
 		changed = true
 	}
+	if isInstructionsEmpty(reqBody) {
+		reqBody["instructions"] = ""
+		changed = true
+	}
+	if input, ok := reqBody["input"].(string); ok {
+		reqBody["input"] = []any{
+			map[string]any{
+				"role":    "user",
+				"content": input,
+			},
+		}
+		changed = true
+	}
+	for _, unsupportedField := range []string{"max_output_tokens", "max_completion_tokens"} {
+		if _, exists := reqBody[unsupportedField]; exists {
+			delete(reqBody, unsupportedField)
+			changed = true
+		}
+	}
 
-	return normalized, changed, nil
+	if !changed {
+		return body, false, nil
+	}
+	normalized, err := json.Marshal(reqBody)
+	if err != nil {
+		return body, false, fmt.Errorf("normalize passthrough body marshal: %w", err)
+	}
+	return normalized, true, nil
 }
 
 func detectOpenAIPassthroughInstructionsRejectReason(reqModel string, body []byte) string {
@@ -3007,9 +3027,6 @@ func detectOpenAIPassthroughInstructionsRejectReason(reqModel string, body []byt
 	}
 	if instructions.Type != gjson.String {
 		return "instructions_not_string"
-	}
-	if strings.TrimSpace(instructions.String()) == "" {
-		return "instructions_empty"
 	}
 	return ""
 }

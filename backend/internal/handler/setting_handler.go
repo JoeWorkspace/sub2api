@@ -42,6 +42,7 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 		TurnstileSiteKey:            settings.TurnstileSiteKey,
 		SiteName:                    settings.SiteName,
 		SiteLogo:                    settings.SiteLogo,
+		GuideGroupImage:             settings.GuideGroupImage,
 		SiteSubtitle:                settings.SiteSubtitle,
 		APIBaseURL:                  settings.APIBaseURL,
 		ContactInfo:                 settings.ContactInfo,
@@ -50,6 +51,8 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 		HideCcsImportButton:         settings.HideCcsImportButton,
 		PurchaseSubscriptionEnabled: settings.PurchaseSubscriptionEnabled,
 		PurchaseSubscriptionURL:     settings.PurchaseSubscriptionURL,
+		MaintenanceModeEnabled:      settings.MaintenanceModeEnabled,
+		MaintenanceModeMessage:      settings.MaintenanceModeMessage,
 		LinuxDoOAuthEnabled:         settings.LinuxDoOAuthEnabled,
 		Version:                     h.version,
 	})

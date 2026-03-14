@@ -29,6 +29,7 @@ type SystemSettings struct {
 
 	SiteName                    string `json:"site_name"`
 	SiteLogo                    string `json:"site_logo"`
+	GuideGroupImage             string `json:"guide_group_image"`
 	SiteSubtitle                string `json:"site_subtitle"`
 	APIBaseURL                  string `json:"api_base_url"`
 	ContactInfo                 string `json:"contact_info"`
@@ -37,6 +38,9 @@ type SystemSettings struct {
 	HideCcsImportButton         bool   `json:"hide_ccs_import_button"`
 	PurchaseSubscriptionEnabled bool   `json:"purchase_subscription_enabled"`
 	PurchaseSubscriptionURL     string `json:"purchase_subscription_url"`
+	MaintenanceModeEnabled      bool   `json:"maintenance_mode_enabled"`
+	MaintenanceModeMessage      string `json:"maintenance_mode_message"`
+	MaintenanceModeStartedAt    int64  `json:"maintenance_mode_started_at"`
 
 	DefaultConcurrency int     `json:"default_concurrency"`
 	DefaultBalance     float64 `json:"default_balance"`
@@ -70,6 +74,7 @@ type PublicSettings struct {
 	TurnstileSiteKey            string `json:"turnstile_site_key"`
 	SiteName                    string `json:"site_name"`
 	SiteLogo                    string `json:"site_logo"`
+	GuideGroupImage             string `json:"guide_group_image"`
 	SiteSubtitle                string `json:"site_subtitle"`
 	APIBaseURL                  string `json:"api_base_url"`
 	ContactInfo                 string `json:"contact_info"`
@@ -78,6 +83,8 @@ type PublicSettings struct {
 	HideCcsImportButton         bool   `json:"hide_ccs_import_button"`
 	PurchaseSubscriptionEnabled bool   `json:"purchase_subscription_enabled"`
 	PurchaseSubscriptionURL     string `json:"purchase_subscription_url"`
+	MaintenanceModeEnabled      bool   `json:"maintenance_mode_enabled"`
+	MaintenanceModeMessage      string `json:"maintenance_mode_message"`
 	LinuxDoOAuthEnabled         bool   `json:"linuxdo_oauth_enabled"`
 	Version                     string `json:"version"`
 }

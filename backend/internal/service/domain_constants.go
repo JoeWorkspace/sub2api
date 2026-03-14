@@ -27,6 +27,12 @@ const (
 	PlatformSora        = domain.PlatformSora
 )
 
+// Account role constants (stored in Extra["account_role"])
+const (
+	AccountRoleParent = "parent" // 母号（贵重资产，最后才使用）
+	AccountRoleChild  = "child"  // 子号（消耗品，优先使用）
+)
+
 // Account type constants
 const (
 	AccountTypeOAuth      = domain.AccountTypeOAuth      // OAuth类型账号（full scope: profile + inference）
@@ -106,6 +112,7 @@ const (
 	// OEM设置
 	SettingKeySiteName                    = "site_name"                     // 网站名称
 	SettingKeySiteLogo                    = "site_logo"                     // 网站Logo (base64)
+	SettingKeyGuideGroupImage             = "guide_group_image"             // 指南页微信群二维码 (base64)
 	SettingKeySiteSubtitle                = "site_subtitle"                 // 网站副标题
 	SettingKeyAPIBaseURL                  = "api_base_url"                  // API端点地址（用于客户端配置和导入）
 	SettingKeyContactInfo                 = "contact_info"                  // 客服联系方式
@@ -114,6 +121,9 @@ const (
 	SettingKeyHideCcsImportButton         = "hide_ccs_import_button"        // 是否隐藏 API Keys 页面的导入 CCS 按钮
 	SettingKeyPurchaseSubscriptionEnabled = "purchase_subscription_enabled" // 是否展示“购买订阅”页面入口
 	SettingKeyPurchaseSubscriptionURL     = "purchase_subscription_url"     // “购买订阅”页面 URL（作为 iframe src）
+	SettingKeyMaintenanceModeEnabled      = "maintenance_mode_enabled"      // 是否开启维护模式
+	SettingKeyMaintenanceModeMessage      = "maintenance_mode_message"      // 维护模式提示文案
+	SettingKeyMaintenanceModeStartedAt    = "maintenance_mode_started_at"   // 维护模式开始时间（Unix 秒）
 
 	// 默认配置
 	SettingKeyDefaultConcurrency = "default_concurrency" // 新用户默认并发量

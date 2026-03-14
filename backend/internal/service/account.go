@@ -484,6 +484,26 @@ func (a *Account) GetExtraString(key string) string {
 	return ""
 }
 
+// AccountRole 返回账号角色（"parent" 或 "child"）。
+// 从 Extra["account_role"] 读取，未标记或缺失时默认为 "child"。
+func (a *Account) AccountRole() string {
+	role := a.GetExtraString("account_role")
+	if role == AccountRoleParent {
+		return AccountRoleParent
+	}
+	return AccountRoleChild
+}
+
+// IsParentAccount 判断是否为母号
+func (a *Account) IsParentAccount() bool {
+	return a.AccountRole() == AccountRoleParent
+}
+
+// IsChildAccount 判断是否为子号（非母号即为子号）
+func (a *Account) IsChildAccount() bool {
+	return !a.IsParentAccount()
+}
+
 func (a *Account) GetClaudeUserID() string {
 	if v := strings.TrimSpace(a.GetExtraString("claude_user_id")); v != "" {
 		return v

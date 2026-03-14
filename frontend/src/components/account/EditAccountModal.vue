@@ -645,6 +645,34 @@
         </div>
       </div>
 
+      <!-- Account Role -->
+      <div>
+        <label class="input-label">{{ t('admin.accounts.accountRole') }}</label>
+        <div class="mt-2 flex rounded-lg bg-gray-100 p-1 dark:bg-dark-700">
+          <button
+            type="button"
+            @click="form.account_role = 'child'"
+            :class="[
+              'flex flex-1 items-center justify-center rounded-md px-4 py-2 text-sm font-medium transition-all',
+              form.account_role === 'child'
+                ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-600 dark:text-white'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+            ]"
+          >{{ t('admin.accounts.roleChild') }}</button>
+          <button
+            type="button"
+            @click="form.account_role = 'parent'"
+            :class="[
+              'flex flex-1 items-center justify-center rounded-md px-4 py-2 text-sm font-medium transition-all',
+              form.account_role === 'parent'
+                ? 'bg-white text-orange-600 shadow-sm dark:bg-dark-600 dark:text-orange-400'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+            ]"
+          >{{ t('admin.accounts.roleParent') }}</button>
+        </div>
+        <p class="input-hint">{{ t('admin.accounts.roleHint') }}</p>
+      </div>
+
       <div>
         <label class="input-label">{{ t('admin.accounts.proxy') }}</label>
         <ProxySelector v-model="form.proxy_id" :proxies="proxies" />
@@ -1289,7 +1317,8 @@ const form = reactive({
   rate_multiplier: 1,
   status: 'active' as 'active' | 'inactive',
   group_ids: [] as number[],
-  expires_at: null as number | null
+  expires_at: null as number | null,
+  account_role: 'child' as string
 })
 
 const statusOptions = computed(() => [
@@ -1323,6 +1352,7 @@ watch(
       form.status = newAccount.status as 'active' | 'inactive'
       form.group_ids = newAccount.group_ids || []
       form.expires_at = newAccount.expires_at ?? null
+      form.account_role = (newAccount.extra as Record<string, unknown>)?.account_role as string || 'child'
 
       // Load intercept warmup requests setting (applies to all account types)
       const credentials = newAccount.credentials as Record<string, unknown> | undefined
@@ -2040,6 +2070,14 @@ const handleSubmit = async () => {
 
       updatePayload.extra = newExtra
     }
+
+    // 将 account_role 注入 extra（适用于所有平台）
+    {
+      const currentExtra = (updatePayload.extra as Record<string, unknown>) || (props.account.extra as Record<string, unknown>) || {}
+      updatePayload.extra = { ...currentExtra, account_role: form.account_role || 'child' }
+    }
+    // 从 payload 中移除 account_role 顶层字段（它只存在于 extra 中）
+    delete updatePayload.account_role
 
     const canContinue = await ensureAntigravityMixedChannelConfirmed(async () => {
       await submitUpdateAccount(accountID, updatePayload)

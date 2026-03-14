@@ -31,6 +31,7 @@ type SystemSettings struct {
 
 	SiteName                    string
 	SiteLogo                    string
+	GuideGroupImage             string
 	SiteSubtitle                string
 	APIBaseURL                  string
 	ContactInfo                 string
@@ -39,6 +40,9 @@ type SystemSettings struct {
 	HideCcsImportButton         bool
 	PurchaseSubscriptionEnabled bool
 	PurchaseSubscriptionURL     string
+	MaintenanceModeEnabled      bool
+	MaintenanceModeMessage      string
+	MaintenanceModeStartedAt    int64
 
 	DefaultConcurrency int
 	DefaultBalance     float64
@@ -72,6 +76,7 @@ type PublicSettings struct {
 	TurnstileSiteKey      string
 	SiteName              string
 	SiteLogo              string
+	GuideGroupImage       string
 	SiteSubtitle          string
 	APIBaseURL            string
 	ContactInfo           string
@@ -81,6 +86,8 @@ type PublicSettings struct {
 
 	PurchaseSubscriptionEnabled bool
 	PurchaseSubscriptionURL     string
+	MaintenanceModeEnabled      bool
+	MaintenanceModeMessage      string
 
 	LinuxDoOAuthEnabled bool
 	Version             string

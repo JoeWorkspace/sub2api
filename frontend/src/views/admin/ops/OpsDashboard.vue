@@ -310,8 +310,6 @@ const applyRouteQueryToState = () => {
   }
 }
 
-applyRouteQueryToState()
-
 const buildQueryFromState = () => {
   const next: Record<string, any> = { ...route.query }
 
@@ -387,6 +385,8 @@ const autoRefreshCountdown = ref(0)
 
 // Used to trigger child component refreshes in a single shared cadence.
 const dashboardRefreshToken = ref(0)
+
+applyRouteQueryToState()
 
 // Countdown timer (drives auto refresh; updates every second)
 const { pause: pauseCountdown, resume: resumeCountdown } = useIntervalFn(

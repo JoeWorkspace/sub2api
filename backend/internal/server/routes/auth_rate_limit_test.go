@@ -29,6 +29,8 @@ func newAuthRoutesTestRouter(redisClient *redis.Client) *gin.Engine {
 			c.Next()
 		}),
 		redisClient,
+		func(c *gin.Context) { c.Next() },
+		func(c *gin.Context) { c.Next() },
 	)
 
 	return router

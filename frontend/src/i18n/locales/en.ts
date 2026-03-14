@@ -8,6 +8,8 @@ export default {
     switchToDark: 'Switch to Dark Mode',
     dashboard: 'Dashboard',
     login: 'Login',
+    hasAccount: 'Already have an account?',
+    viewGuide: 'View Guide',
     getStarted: 'Get Started',
     goToDashboard: 'Go to Dashboard',
     // User-focused value proposition
@@ -107,6 +109,27 @@ export default {
     },
     footer: {
       allRightsReserved: 'All rights reserved.'
+    },
+    quickStart: {
+      title: 'How to Get Started?',
+      step1: {
+        title: 'Register',
+        desc: 'Click "Sign Up Free" above, enter your email and password'
+      },
+      step2: {
+        title: 'Redeem Code',
+        desc: 'Enter your redemption code on the "Redeem" page'
+      },
+      step3: {
+        title: 'Create API Key',
+        desc: 'Create a key on the "API Keys" page and select a group'
+      },
+      step4: {
+        title: 'Configure Client',
+        desc: 'Click "Use Key" to get config, start using'
+      },
+      goRegister: 'Register Now',
+      goGuide: 'View Full Guide'
     }
   },
 
@@ -280,6 +303,10 @@ export default {
     github: 'GitHub',
     mySubscriptions: 'My Subscriptions',
     buySubscription: 'Purchase Subscription',
+    guide: 'Guide',
+    support: 'Support',
+    myTickets: 'My Tickets',
+    tickets: 'Tickets',
     docs: 'Docs'
   },
 
@@ -296,6 +323,7 @@ export default {
     continue: 'Continue',
     rememberMe: 'Remember me',
     dontHaveAccount: "Don't have an account?",
+    registerForGuide: 'Sign up to access the full setup guide and configuration tutorial',
     alreadyHaveAccount: 'Already have an account?',
     registrationDisabled: 'Registration is currently disabled. Please contact the administrator.',
     emailLabel: 'Email',
@@ -431,6 +459,109 @@ export default {
   },
 
   // Groups (shared)
+  support: {
+    title: 'Support Tickets',
+    communityTitle: 'Community Tickets',
+    myTitle: 'My Tickets',
+    detailTitle: 'Ticket Detail',
+    subtitle: 'Signed-in ticket board and progress tracking',
+    publicBoard: 'Public Tickets',
+    memberBoard: 'Member Tickets',
+    myBoard: 'My Queue',
+    description: 'This board is visible to signed-in users only. Each ticket is bound to the current account and email, other members can comment with solutions, and the reporter can hand a solved ticket to admins for reward review.',
+    myDescription: 'This is your personal ticket management view. Track tickets you opened, add more context, and submit a solved reply for admin review.',
+    boardTitle: 'Community Ticket Board',
+    boardHint: 'This page shows announcement-style and collaborative community tickets. Use "My Tickets" to manage the tickets you opened yourself.',
+    myTicketsTab: 'My Tickets',
+    communityTicketsTab: 'Community Board',
+    goToMyTickets: 'Go to My Tickets',
+    formTitle: 'Submit a Ticket',
+    formHint: 'The more specific the details, the faster the turnaround. Use it for account issues, node failures, billing questions, feature ideas, or bounty requests.',
+    submitTicket: 'Submit Ticket',
+    submitSuccess: 'Ticket submitted',
+    submitFailed: 'Failed to submit ticket',
+    loadFailed: 'Failed to load tickets',
+    invalidTicket: 'Invalid ticket ID',
+    backToList: 'Back to ticket list',
+    ticketContent: 'Ticket Content',
+    officialReply: 'Official Reply',
+    publicNotice: 'Tickets are visible to signed-in users. Do not post passwords, tokens, or other sensitive materials.',
+    currentAccountNotice: 'Tickets are bound to the current signed-in account. The account email is shown with the ticket so others can tell who opened it.',
+    createdAt: 'Created',
+    updatedAt: 'Updated',
+    reporterLabel: 'Reporter',
+    reporterEmailLabel: 'Reporter Email',
+    emptyTitle: 'No tickets yet',
+    emptyDescription: 'You can submit the first ticket and let other members help solve it.',
+    myEmptyTitle: 'You have not opened any tickets yet',
+    myEmptyDescription: 'Submit your first ticket here and manage its follow-up from this page.',
+    stats: {
+      total: 'Total',
+      open: 'Active',
+      resolved: 'Resolved'
+    },
+    filters: {
+      searchPlaceholder: 'Search title, content, or official reply',
+      allCategories: 'All categories',
+      allStatuses: 'All statuses'
+    },
+    fields: {
+      title: 'Title',
+      category: 'Category',
+      content: 'Details',
+      reporterName: 'Name',
+      reporterEmail: 'Email'
+    },
+    placeholders: {
+      title: 'Example: balance was not credited after redeem',
+      content: 'Describe the issue, how to reproduce it, what you expected, and what you have already checked.'
+    },
+    categories: {
+      account: 'Account',
+      node: 'Node',
+      billing: 'Billing',
+      feature: 'Feature',
+      bounty: 'Bounty',
+      other: 'Other'
+    },
+    statuses: {
+      open: 'Open',
+      inProgress: 'In Progress',
+      reviewPending: 'Pending Review',
+      rewarded: 'Rewarded',
+      resolved: 'Resolved',
+      closed: 'Closed'
+    },
+    commentsTitle: 'Comments',
+    commentsHint: 'Users can post solutions here, and the ticket reporter can mark one as resolved.',
+    commentsEmpty: 'No comments yet.',
+    commentPlaceholder: 'Share a fix, a workaround, or the steps you used.',
+    submitComment: 'Post Comment',
+    commentAdded: 'Comment posted',
+    commentAddFailed: 'Failed to post comment',
+    loginToComment: 'Sign in to comment and participate in solving tickets.',
+    markResolved: 'Mark this reply as solved',
+    markResolvedSuccess: 'Marked for admin review',
+    markResolvedFailed: 'Failed to mark as solved',
+    markUnresolved: 'Mark Unresolved',
+    markUnresolvedSuccess: 'Ticket moved back to unresolved',
+    markUnresolvedFailed: 'Failed to move ticket back to unresolved',
+    solutionStatuses: {
+      pendingReview: 'Pending Review',
+      approved: 'Approved and Rewarded',
+      rejected: 'Rejected'
+    },
+    timelineTitle: 'Public Timeline',
+    timelineEmpty: 'No public progress updates yet.',
+    timeline: {
+      created: 'Ticket created',
+      note: 'Progress update',
+      rewardIssued: 'Reward generated',
+      statusChanged: 'Status changed from {from} to {to}'
+    }
+  },
+
+  // Groups (shared)
   groups: {
     subscription: 'Sub'
   },
@@ -490,16 +621,30 @@ export default {
       noGroupTitle: 'Please assign a group first',
       noGroupDescription: 'This API key has not been assigned to a group. Please click the group column in the key list to assign one before viewing the configuration.',
       openai: {
-        description: 'Add the following configuration files to your Codex CLI config directory.',
+        description: 'OpenAI platform "Use Key" guide: follow the steps below to configure Codex / OpenCode clients.',
         configTomlHint: 'Make sure the following content is at the beginning of the config.toml file',
         note: 'Make sure the config directory exists. macOS/Linux users can run mkdir -p ~/.codex to create it.',
         noteWindows: 'Press Win+R and enter %userprofile%\\.codex to open the config directory. Create it manually if it does not exist.',
+        manualConfigTitle: 'View config file details (manual setup)',
+        websocketHint: 'For WebSocket mode, add these variables to your client environment or .env file before starting.',
+        quickSetup: {
+          title: 'One-click setup (Recommended)',
+          description: 'Copy the command below into your terminal (Linux / macOS) or download the script (Windows). Existing projects and mcp_servers config will be preserved automatically.',
+          downloadWindows: 'Download Windows script',
+          unixLabel: 'Recommended: copy the following command to run in terminal (Linux / macOS):',
+          unixPath: 'Terminal',
+          windowsLabel: 'Recommended: copy the following BAT script to run on Windows:',
+          windowsPath: 'BAT',
+        },
       },
       cliTabs: {
         claudeCode: 'Claude Code',
         geminiCli: 'Gemini CLI',
         codexCli: 'Codex CLI',
+        codexSuite: 'Codex CLI / VSCode(Cursor) Codex Extension / Codex App',
+        codexWebsocket: 'Codex CLI (WebSocket)',
         opencode: 'OpenCode',
+        opencodeCli: 'OpenCode CLI',
       },
       antigravity: {
         description: 'Configure API access for Antigravity group. Select the configuration method based on your client.',
@@ -1353,6 +1498,21 @@ export default {
       allStatus: 'All Status',
       allGroups: 'All Groups',
       oauthType: 'OAuth',
+      // Account role
+      accountRole: 'Account Role',
+      roleParent: 'Parent',
+      roleChild: 'Child',
+      allRoles: 'All Roles',
+      roleHint: 'Parent accounts will only be used when all child accounts are unavailable',
+      // Import defaults
+      importDefaults: 'Import Defaults',
+      importDefaultsHint: 'Settings will be auto-filled next time you open this dialog',
+      // Proxy modes
+      proxyMode: 'Proxy Assignment Mode',
+      proxyModeManual: 'Manual',
+      proxyModeRandom: 'Random',
+      proxyModeBalanced: 'Balanced',
+      proxyPool: 'Proxy Pool',
       setupToken: 'Setup Token',
       apiKey: 'API Key',
       // Schedulable toggle
@@ -2353,6 +2513,50 @@ export default {
       deleteConfirm: 'Are you sure you want to delete this announcement? This action cannot be undone.'
     },
 
+    tickets: {
+      title: 'Ticket Processing',
+      description: 'Review public tickets and update status or public replies',
+      searchPlaceholder: 'Search title, email, or content',
+      allCategories: 'All categories',
+      allStatuses: 'All statuses',
+      allVisibility: 'All visibility',
+      visibility: 'Visibility',
+      visibilityPublic: 'Public',
+      visibilityHidden: 'Hidden',
+      publicReply: 'Public Reply',
+      publicReplyPlaceholder: 'This reply is shown on the public ticket detail page.',
+      timelineTitle: 'Processing Timeline',
+      timelineEmpty: 'No processing updates yet.',
+      addUpdate: 'Add Update',
+      addUpdatePlaceholder: 'Record the latest progress. Public updates will appear on the public timeline.',
+      updateAdded: 'Update added',
+      addUpdateFailed: 'Failed to add update',
+      rewardSectionTitle: 'Reward Code Delivery',
+      rewardGroup: 'Reward Group',
+      selectRewardGroup: 'Select a subscription group',
+      rewardDays: 'Reward Days',
+      rewardDaysUnit: 'days',
+      rewardNote: 'Note',
+      generateReward: 'Generate Reward Code',
+      rewardGenerated: 'Reward code generated',
+      rewardGenerateFailed: 'Failed to generate reward code',
+      latestRewardCode: 'Latest reward code',
+      rewardEmpty: 'No reward codes generated yet.',
+      commentsTitle: 'Community Comments',
+      commentsEmpty: 'No comments yet.',
+      reviewNotePlaceholder: 'Add a review note. If rejecting, explain why.',
+      approveAndReward: 'Approve and Reward',
+      rejectSolution: 'Reject Solution',
+      reviewFailed: 'Failed to review solution',
+      reviewRejected: 'Solution rejected',
+      editTicket: 'Edit Ticket',
+      emptyTitle: 'No tickets yet',
+      emptyDescription: 'Public submissions will be processed here.',
+      loadFailed: 'Failed to load tickets',
+      saveFailed: 'Failed to save ticket',
+      saveSuccess: 'Ticket updated'
+    },
+
     // Promo Codes
     promo: {
       title: 'Promo Code Management',
@@ -3273,10 +3477,10 @@ export default {
         cloudflareDashboard: 'Cloudflare Dashboard',
         secretKeyHint: 'Server-side verification key (keep this secret)',
         secretKeyConfiguredHint: 'Secret key configured. Leave empty to keep the current value.'      },
-      linuxdo: {
-        title: 'LinuxDo Connect Login',
-        description: 'Configure LinuxDo Connect OAuth for Sub2API end-user login',
-        enable: 'Enable LinuxDo Login',
+        linuxdo: {
+          title: 'LinuxDo Connect Login',
+          description: 'Configure LinuxDo Connect OAuth for Sub2API end-user login',
+          enable: 'Enable LinuxDo Login',
         enableHint: 'Show LinuxDo login on the login/register pages',
         clientId: 'Client ID',
         clientIdPlaceholder: 'e.g., hprJ5pC3...',
@@ -3288,14 +3492,25 @@ export default {
         clientSecretConfiguredHint: 'Secret configured. Leave empty to keep the current value.',
         redirectUrl: 'Redirect URL',
         redirectUrlPlaceholder: 'https://your-domain.com/api/v1/auth/oauth/linuxdo/callback',
-        redirectUrlHint:
-          'Must match the redirect URL configured in Connect.Linux.Do (must be an absolute http(s) URL)',
-        quickSetCopy: 'Generate & Copy (current site)',
-        redirectUrlSetAndCopied: 'Redirect URL generated and copied to clipboard'
-      },
-      defaults: {
-        title: 'Default User Settings',
-        description: 'Default values for new users',
+          redirectUrlHint:
+            'Must match the redirect URL configured in Connect.Linux.Do (must be an absolute http(s) URL)',
+          quickSetCopy: 'Generate & Copy (current site)',
+          redirectUrlSetAndCopied: 'Redirect URL generated and copied to clipboard'
+        },
+        maintenance: {
+          title: 'Maintenance Mode',
+          description:
+            'Block non-admin API and gateway traffic while you update code or bulk import accounts.',
+          enabled: 'Enable Maintenance Mode',
+          enabledHint: 'Regular user requests will receive 503 while admin pages remain available.',
+          startedAt: 'Maintenance started at: {time}',
+          message: 'Maintenance Message',
+          messagePlaceholder: 'For example: Service is under maintenance, please try again later',
+          messageHint: 'Returned to non-admin requests during maintenance; leave blank to use the default message.'
+        },
+        defaults: {
+          title: 'Default User Settings',
+          description: 'Default values for new users',
         defaultBalance: 'Default Balance',
         defaultBalanceHint: 'Initial balance for new users',
         defaultConcurrency: 'Default Concurrency',
@@ -3321,9 +3536,11 @@ export default {
         docUrlPlaceholder: 'https://docs.example.com',
         docUrlHint: 'Link to your documentation site. Leave empty to hide the documentation link.',
         siteLogo: 'Site Logo',
+        guideGroupImage: 'Guide Group QR',
         uploadImage: 'Upload Image',
         remove: 'Remove',
         logoHint: 'PNG, JPG, or SVG. Max 300KB. Recommended: 80x80px square image.',
+        guideGroupImageHint: 'Shown at the top of /guide. PNG, JPG, or SVG. Max 300KB. A clear square QR image is recommended.',
         logoSizeError: 'Image size exceeds 300KB limit ({size}KB)',
         logoTypeError: 'Please select an image file',
         logoReadError: 'Failed to read the image file',
@@ -3773,6 +3990,159 @@ export default {
         title: '🎉 Complete Creation',
         description: '<div style="line-height: 1.7;"><p style="margin-bottom: 12px;">Click to confirm and create your API key.</p><div style="padding: 8px 12px; background: #fee2e2; border-left: 3px solid #ef4444; border-radius: 4px; font-size: 13px; margin-bottom: 12px;"><b>⚠️ Important:</b><ul style="margin: 8px 0 0 16px;"><li>Copy the key (sk-xxx) immediately after creation</li><li>Key is only shown once, need to regenerate if lost</li></ul></div><p style="padding: 8px 12px; background: #f0fdf4; border-left: 3px solid #10b981; border-radius: 4px; font-size: 13px;"><b>🚀 How to Use:</b><br/>Configure the key in any OpenAI-compatible client (like ChatBox, OpenCat, etc.) and start using!</p><p style="margin-top: 12px; color: #10b981; font-weight: 600;">👉 Click "Create" button</p></div>'
       }
+    }
+  },
+
+  // Guide page
+  guide: {
+    title: 'User Guide',
+    subtitle: 'Follow these steps to get started quickly',
+    copy: 'Copy',
+    nav: {
+      install: 'Install Client',
+      redeem: 'Redeem Code',
+      apikey: 'API Key',
+      config: 'Configuration',
+      faq: 'FAQ'
+    },
+    install: {
+      title: 'Install Codex Client',
+      desc: 'Choose your preferred client and follow the steps to install',
+      vscode: {
+        step1: {
+          title: 'Install Codex VSCode Extension',
+          desc: 'Open VSCode, search for "Codex" in the Extensions marketplace, find the OpenAI Codex extension and click Install.'
+        },
+        step2: {
+          title: 'Restart VSCode',
+          desc: 'Restart VSCode after installation for the extension to take effect. You should see the Codex icon in the sidebar.'
+        }
+      },
+      cli: {
+        step1: {
+          title: 'Install Node.js',
+          desc: 'Node.js 22 or higher is required. Click the button below to download the installer for your system.',
+          link: 'Official Download',
+          downloadWin: 'Download for Windows (.msi)',
+          downloadMac: 'Download for macOS (.pkg)',
+          downloadLinux: 'Go to Node.js Downloads',
+          otherOS: 'Other platforms'
+        },
+        step2: {
+          title: 'Install Codex CLI',
+          desc: 'Open a terminal and run the following command to install Codex:'
+        },
+        step3: {
+          title: 'Verify Installation',
+          desc: 'After installation, verify by running:'
+        }
+      },
+      app: {
+        step1: {
+          title: 'Download Codex App',
+          desc: 'Codex App is a desktop client by OpenAI with multitasking, Git integration, and workflow automation. Click below to download.'
+        },
+        downloadWin: 'Get from Microsoft Store',
+        downloadMac: 'Download for macOS (.dmg)',
+        linuxSoon: 'Linux coming soon',
+        official: 'Official page',
+        step2: {
+          title: 'Sign In',
+          desc: 'After installation, open Codex App and sign in using your OpenAI API Key (the API key generated on this platform).'
+        },
+        step3: {
+          title: 'Select Project and Start',
+          desc: 'After signing in, select a local project folder and choose "Local" mode to get started. Supports parallel threading, code review, and Git operations.'
+        }
+      }
+    },
+    redeem: {
+      title: 'Redemption Code Guide',
+      desc: 'Follow these steps to redeem your code',
+      step1: {
+        title: 'Register an Account',
+        desc: 'Visit this site, click the "Login" button on the homepage, then click "Create Account". Fill in your email and password, and click "Create Account" to complete registration.'
+      },
+      step2: {
+        title: 'Use Redemption Code',
+        desc: 'After registering and logging in, click "Redeem" in the left sidebar to enter the redemption page. Paste your full redemption code into the input field and click the confirm button.',
+        tip: 'Paste the full redemption code without extra spaces. The code validity period starts from the first use, unused codes do not count time.'
+      },
+      step3: {
+        title: 'Confirm Subscription Activation',
+        desc: 'After successful redemption, click "My Subscriptions" in the left sidebar. Confirm the subscription card shows "Active" status, and check the quota and expiration date. If the quota has not refreshed, wait a moment and refresh the page.'
+      },
+      next: 'Redemption complete! Next, create an API key'
+    },
+    apikey: {
+      title: 'API Key Tutorial',
+      desc: 'Create a key and get configuration for various platforms',
+      step1: {
+        title: 'Go to API Keys Page',
+        desc: 'Click "API Keys" in the left sidebar to enter the key management page. If you have no keys yet, you will be prompted to create one.'
+      },
+      step2: {
+        title: 'Create an API Key',
+        desc: 'Click the "Create Key" button. In the dialog, enter a key name, select your subscription plan group from the "Group" dropdown, and click "Create".',
+        tip: 'The group determines which models the key can access. Please select the group that corresponds to your redeemed subscription plan.'
+      },
+      step3: {
+        title: 'Get Configuration',
+        desc: 'After creating the key, click the "Use Key" button in the key list. The popup will show configuration instructions for Codex CLI / VSCode extension and other clients.'
+      }
+    },
+    config: {
+      title: 'Configuration Tutorial',
+      desc: 'Configure your client to connect to this platform',
+      tabs: {
+        auto: 'Auto Config (Recommended)',
+        manual: 'Manual Config'
+      },
+      auto: {
+        recommend: 'Auto configuration is recommended',
+        desc: 'Click "Use Key" on the API Keys page to get auto configuration commands. Copy and run them in your terminal — no manual file editing needed.',
+        step1: {
+          title: 'Open "Use Key" Dialog',
+          desc: 'On the API Keys page, find your key and click the "Use Key" button in the actions column.'
+        },
+        step2: {
+          title: 'Copy and Run Configuration Command',
+          desc: 'In the dialog, select your client type and OS, then copy the displayed command to your terminal. Restart your terminal or client after configuration.'
+        }
+      },
+      manual: {
+        intro: 'If auto configuration doesn\'t work, you can manually edit the configuration files.',
+        username: 'username',
+        step1: {
+          title: 'Locate Config Directory',
+          desc: 'Navigate to the .codex folder in your user directory. If it doesn\'t exist, create it manually, then create auth.json and config.toml files inside.'
+        },
+        step2: {
+          desc: 'Write the following content to auth.json, replacing sk-xxx with your actual API key:',
+          warning: 'Make sure to replace sk-xxx with your real API key created on this site!'
+        },
+        step3: {
+          desc: 'Write the following content to config.toml (copy and paste directly):'
+        },
+        step4: {
+          title: 'Restart Client',
+          desc: 'After configuration, restart your terminal or VSCode, then navigate to your project directory and run the codex command to start using.'
+        }
+      }
+    },
+    faq: {
+      title: 'FAQ',
+      desc: 'Having issues? Check if your question is answered here',
+      q1: 'My balance didn\'t increase after redemption?',
+      a1: 'Subscription plans do not add to your account balance. API usage only consumes the subscription plan quota, not the account balance. You can check remaining usage in "My Subscriptions".',
+      q2: 'Why doesn\'t the 5.4 model show up?',
+      a2: 'In API mode, Codex hides the display of the 5.4 model. The actual model called follows the configuration file. After changing the config file, do not manually change the model in Codex, or you\'ll need to re-edit the model field (restart the client after either change). You can check the actual model called in "Usage" on the website.',
+      q3: 'Can\'t connect after configuration?',
+      a3: 'Please check the following:\n1. Confirm the API key is entered correctly without extra spaces\n2. Confirm the base_url in config.toml is https://risingsun.top/v1\n3. Confirm you have restarted your terminal or VSCode\n4. Confirm your subscription status is "Active"',
+      q4: 'How to choose a group when creating a key?',
+      a4: 'Groups are created by the administrator and correspond to different subscription plans and model permissions. Select the group that matches your redeemed plan. If unsure, contact the administrator.',
+      q5: 'When does the redemption code validity start?',
+      a5: 'The redemption code validity period starts from the first use (redemption). Unused codes do not count time.'
     }
   }
 }

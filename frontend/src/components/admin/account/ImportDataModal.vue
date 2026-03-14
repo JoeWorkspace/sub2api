@@ -2,7 +2,7 @@
   <BaseDialog
     :show="show"
     :title="t('admin.accounts.dataImportTitle')"
-    width="normal"
+    width="wide"
     close-on-click-outside
     @close="handleClose"
   >
@@ -16,6 +16,85 @@
         {{ t('admin.accounts.dataImportWarning') }}
       </div>
 
+      <!-- Import Defaults Panel (collapsible) -->
+      <div class="rounded-lg border border-gray-200 dark:border-dark-600">
+        <button
+          type="button"
+          class="flex w-full items-center justify-between px-4 py-3 text-sm font-medium text-gray-700 dark:text-gray-300"
+          @click="showDefaults = !showDefaults"
+        >
+          <span>{{ t('admin.accounts.importDefaults') }}</span>
+          <svg
+            class="h-4 w-4 transition-transform"
+            :class="showDefaults && 'rotate-180'"
+            fill="none" viewBox="0 0 24 24" stroke="currentColor"
+          >
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+        <div v-if="showDefaults" class="space-y-4 border-t border-gray-200 px-4 py-4 dark:border-dark-600">
+          <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.importDefaultsHint') }}</p>
+
+          <!-- Account Role -->
+          <div>
+            <label class="input-label">{{ t('admin.accounts.accountRole') }}</label>
+            <div class="mt-1 flex rounded-lg bg-gray-100 p-1 dark:bg-dark-700">
+              <button type="button" @click="defaults.role = 'child'" :class="['flex flex-1 items-center justify-center rounded-md px-3 py-1.5 text-sm font-medium transition-all', defaults.role === 'child' ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-600 dark:text-white' : 'text-gray-600 hover:text-gray-900 dark:text-gray-400']">{{ t('admin.accounts.roleChild') }}</button>
+              <button type="button" @click="defaults.role = 'parent'" :class="['flex flex-1 items-center justify-center rounded-md px-3 py-1.5 text-sm font-medium transition-all', defaults.role === 'parent' ? 'bg-white text-orange-600 shadow-sm dark:bg-dark-600 dark:text-orange-400' : 'text-gray-600 hover:text-gray-900 dark:text-gray-400']">{{ t('admin.accounts.roleParent') }}</button>
+            </div>
+          </div>
+
+          <!-- Proxy Assignment -->
+          <div>
+            <label class="input-label">{{ t('admin.accounts.proxyMode') }}</label>
+            <div class="mt-1 flex rounded-lg bg-gray-100 p-1 dark:bg-dark-700">
+              <button type="button" @click="defaults.proxyMode = 'manual'" :class="['flex flex-1 items-center justify-center rounded-md px-3 py-1.5 text-xs font-medium transition-all', defaults.proxyMode === 'manual' ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-600 dark:text-white' : 'text-gray-600 dark:text-gray-400']">{{ t('admin.accounts.proxyModeManual') }}</button>
+              <button type="button" @click="defaults.proxyMode = 'random'" :class="['flex flex-1 items-center justify-center rounded-md px-3 py-1.5 text-xs font-medium transition-all', defaults.proxyMode === 'random' ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-600 dark:text-white' : 'text-gray-600 dark:text-gray-400']">{{ t('admin.accounts.proxyModeRandom') }}</button>
+              <button type="button" @click="defaults.proxyMode = 'balanced'" :class="['flex flex-1 items-center justify-center rounded-md px-3 py-1.5 text-xs font-medium transition-all', defaults.proxyMode === 'balanced' ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-600 dark:text-white' : 'text-gray-600 dark:text-gray-400']">{{ t('admin.accounts.proxyModeBalanced') }}</button>
+            </div>
+            <div v-if="defaults.proxyMode !== 'manual'" class="mt-2">
+              <label class="input-label text-xs">{{ t('admin.accounts.proxyPool') }}</label>
+              <div class="mt-1 max-h-32 overflow-auto rounded-lg border border-gray-200 p-2 dark:border-dark-600">
+                <label v-for="p in proxies" :key="p.id" class="flex items-center gap-2 py-1 text-sm">
+                  <input type="checkbox" :checked="defaults.proxyIds.includes(p.id)" @change="toggleProxyId(p.id)" class="rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
+                  <span class="text-gray-700 dark:text-gray-300">{{ p.name || `Proxy #${p.id}` }}</span>
+                </label>
+                <div v-if="!proxies.length" class="text-xs text-gray-400">{{ t('common.noData') }}</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Priority, Concurrency, Rate Multiplier -->
+          <div class="grid grid-cols-3 gap-3">
+            <div>
+              <label class="input-label text-xs">{{ t('admin.accounts.priority') }}</label>
+              <input v-model.number="defaults.priority" type="number" min="1" class="input text-sm" />
+            </div>
+            <div>
+              <label class="input-label text-xs">{{ t('admin.accounts.concurrency') }}</label>
+              <input v-model.number="defaults.concurrency" type="number" min="1" class="input text-sm" />
+            </div>
+            <div>
+              <label class="input-label text-xs">{{ t('admin.accounts.billingRateMultiplier') }}</label>
+              <input v-model.number="defaults.rateMultiplier" type="number" min="0" step="0.001" class="input text-sm" />
+            </div>
+          </div>
+
+          <!-- Group selection -->
+          <div>
+            <label class="input-label text-xs">{{ t('admin.accounts.columns.groups') }}</label>
+            <div class="mt-1 max-h-32 overflow-auto rounded-lg border border-gray-200 p-2 dark:border-dark-600">
+              <label v-for="g in groups" :key="g.id" class="flex items-center gap-2 py-1 text-sm">
+                <input type="checkbox" :checked="defaults.groupIds.includes(g.id)" @change="toggleGroupId(g.id)" class="rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
+                <span class="text-gray-700 dark:text-gray-300">{{ g.name }}</span>
+              </label>
+              <div v-if="!groups.length" class="text-xs text-gray-400">{{ t('common.noData') }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- File picker -->
       <div>
         <label class="input-label">{{ t('admin.accounts.dataImportFile') }}</label>
         <div
@@ -85,15 +164,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { adminAPI } from '@/api/admin'
 import { useAppStore } from '@/stores/app'
-import type { AdminDataImportResult } from '@/types'
+import type { AdminDataImportResult, Proxy, AdminGroup } from '@/types'
 
 interface Props {
   show: boolean
+  proxies: Proxy[]
+  groups: AdminGroup[]
 }
 
 interface Emits {
@@ -107,14 +188,62 @@ const emit = defineEmits<Emits>()
 const { t } = useI18n()
 const appStore = useAppStore()
 
+const STORAGE_KEY = 'sub2api_import_defaults'
+
+interface ImportDefaults {
+  role: string
+  proxyMode: string
+  proxyIds: number[]
+  groupIds: number[]
+  priority: number
+  concurrency: number
+  rateMultiplier: number
+}
+
+const loadDefaults = (): ImportDefaults => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (raw) return { ...defaultValues(), ...JSON.parse(raw) }
+  } catch { /* ignore */ }
+  return defaultValues()
+}
+
+const defaultValues = (): ImportDefaults => ({
+  role: 'child',
+  proxyMode: 'manual',
+  proxyIds: [],
+  groupIds: [],
+  priority: 1,
+  concurrency: 10,
+  rateMultiplier: 1
+})
+
+const saveDefaults = (d: ImportDefaults) => {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(d)) } catch { /* ignore */ }
+}
+
 const importing = ref(false)
 const file = ref<File | null>(null)
 const result = ref<AdminDataImportResult | null>(null)
+const showDefaults = ref(false)
+const defaults = reactive<ImportDefaults>(loadDefaults())
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const fileName = computed(() => file.value?.name || '')
 
 const errorItems = computed(() => result.value?.errors || [])
+
+const toggleProxyId = (id: number) => {
+  const idx = defaults.proxyIds.indexOf(id)
+  if (idx >= 0) defaults.proxyIds.splice(idx, 1)
+  else defaults.proxyIds.push(id)
+}
+
+const toggleGroupId = (id: number) => {
+  const idx = defaults.groupIds.indexOf(id)
+  if (idx >= 0) defaults.groupIds.splice(idx, 1)
+  else defaults.groupIds.push(id)
+}
 
 watch(
   () => props.show,
@@ -125,6 +254,9 @@ watch(
       if (fileInput.value) {
         fileInput.value.value = ''
       }
+      // Restore saved defaults
+      const saved = loadDefaults()
+      Object.assign(defaults, saved)
     }
   }
 )
@@ -172,12 +304,31 @@ const handleImport = async () => {
     const text = await readFileAsText(file.value)
     const dataPayload = JSON.parse(text)
 
+    // Build defaults payload for backend
+    const importDefaults: Record<string, unknown> = {
+      account_role: defaults.role,
+      priority: defaults.priority,
+      concurrency: defaults.concurrency,
+      rate_multiplier: defaults.rateMultiplier
+    }
+    if (defaults.proxyMode !== 'manual' && defaults.proxyIds.length > 0) {
+      importDefaults.proxy_mode = defaults.proxyMode
+      importDefaults.proxy_ids = defaults.proxyIds
+    }
+    if (defaults.groupIds.length > 0) {
+      importDefaults.group_ids = defaults.groupIds
+    }
+
     const res = await adminAPI.accounts.importData({
       data: dataPayload,
-      skip_default_group_bind: true
+      skip_default_group_bind: true,
+      defaults: importDefaults
     })
 
     result.value = res
+
+    // Save defaults on successful import
+    saveDefaults({ ...defaults })
 
     const msgParams: Record<string, unknown> = {
       account_created: res.account_created,

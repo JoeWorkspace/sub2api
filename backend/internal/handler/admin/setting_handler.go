@@ -68,6 +68,7 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		LinuxDoConnectRedirectURL:            settings.LinuxDoConnectRedirectURL,
 		SiteName:                             settings.SiteName,
 		SiteLogo:                             settings.SiteLogo,
+		GuideGroupImage:                      settings.GuideGroupImage,
 		SiteSubtitle:                         settings.SiteSubtitle,
 		APIBaseURL:                           settings.APIBaseURL,
 		ContactInfo:                          settings.ContactInfo,
@@ -76,6 +77,9 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		HideCcsImportButton:                  settings.HideCcsImportButton,
 		PurchaseSubscriptionEnabled:          settings.PurchaseSubscriptionEnabled,
 		PurchaseSubscriptionURL:              settings.PurchaseSubscriptionURL,
+		MaintenanceModeEnabled:               settings.MaintenanceModeEnabled,
+		MaintenanceModeMessage:               settings.MaintenanceModeMessage,
+		MaintenanceModeStartedAt:             settings.MaintenanceModeStartedAt,
 		DefaultConcurrency:                   settings.DefaultConcurrency,
 		DefaultBalance:                       settings.DefaultBalance,
 		EnableModelFallback:                  settings.EnableModelFallback,
@@ -125,6 +129,7 @@ type UpdateSettingsRequest struct {
 	// OEM设置
 	SiteName                    string  `json:"site_name"`
 	SiteLogo                    string  `json:"site_logo"`
+	GuideGroupImage             string  `json:"guide_group_image"`
 	SiteSubtitle                string  `json:"site_subtitle"`
 	APIBaseURL                  string  `json:"api_base_url"`
 	ContactInfo                 string  `json:"contact_info"`
@@ -133,6 +138,8 @@ type UpdateSettingsRequest struct {
 	HideCcsImportButton         bool    `json:"hide_ccs_import_button"`
 	PurchaseSubscriptionEnabled *bool   `json:"purchase_subscription_enabled"`
 	PurchaseSubscriptionURL     *string `json:"purchase_subscription_url"`
+	MaintenanceModeEnabled      *bool   `json:"maintenance_mode_enabled"`
+	MaintenanceModeMessage      *string `json:"maintenance_mode_message"`
 
 	// 默认配置
 	DefaultConcurrency int     `json:"default_concurrency"`
@@ -311,6 +318,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		LinuxDoConnectRedirectURL:   req.LinuxDoConnectRedirectURL,
 		SiteName:                    req.SiteName,
 		SiteLogo:                    req.SiteLogo,
+		GuideGroupImage:             req.GuideGroupImage,
 		SiteSubtitle:                req.SiteSubtitle,
 		APIBaseURL:                  req.APIBaseURL,
 		ContactInfo:                 req.ContactInfo,
@@ -319,15 +327,27 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		HideCcsImportButton:         req.HideCcsImportButton,
 		PurchaseSubscriptionEnabled: purchaseEnabled,
 		PurchaseSubscriptionURL:     purchaseURL,
-		DefaultConcurrency:          req.DefaultConcurrency,
-		DefaultBalance:              req.DefaultBalance,
-		EnableModelFallback:         req.EnableModelFallback,
-		FallbackModelAnthropic:      req.FallbackModelAnthropic,
-		FallbackModelOpenAI:         req.FallbackModelOpenAI,
-		FallbackModelGemini:         req.FallbackModelGemini,
-		FallbackModelAntigravity:    req.FallbackModelAntigravity,
-		EnableIdentityPatch:         req.EnableIdentityPatch,
-		IdentityPatchPrompt:         req.IdentityPatchPrompt,
+		MaintenanceModeEnabled: func() bool {
+			if req.MaintenanceModeEnabled != nil {
+				return *req.MaintenanceModeEnabled
+			}
+			return previousSettings.MaintenanceModeEnabled
+		}(),
+		MaintenanceModeMessage: func() string {
+			if req.MaintenanceModeMessage != nil {
+				return strings.TrimSpace(*req.MaintenanceModeMessage)
+			}
+			return previousSettings.MaintenanceModeMessage
+		}(),
+		DefaultConcurrency:       req.DefaultConcurrency,
+		DefaultBalance:           req.DefaultBalance,
+		EnableModelFallback:      req.EnableModelFallback,
+		FallbackModelAnthropic:   req.FallbackModelAnthropic,
+		FallbackModelOpenAI:      req.FallbackModelOpenAI,
+		FallbackModelGemini:      req.FallbackModelGemini,
+		FallbackModelAntigravity: req.FallbackModelAntigravity,
+		EnableIdentityPatch:      req.EnableIdentityPatch,
+		IdentityPatchPrompt:      req.IdentityPatchPrompt,
 		OpsMonitoringEnabled: func() bool {
 			if req.OpsMonitoringEnabled != nil {
 				return *req.OpsMonitoringEnabled
@@ -392,6 +412,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		LinuxDoConnectRedirectURL:            updatedSettings.LinuxDoConnectRedirectURL,
 		SiteName:                             updatedSettings.SiteName,
 		SiteLogo:                             updatedSettings.SiteLogo,
+		GuideGroupImage:                      updatedSettings.GuideGroupImage,
 		SiteSubtitle:                         updatedSettings.SiteSubtitle,
 		APIBaseURL:                           updatedSettings.APIBaseURL,
 		ContactInfo:                          updatedSettings.ContactInfo,
@@ -400,6 +421,9 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		HideCcsImportButton:                  updatedSettings.HideCcsImportButton,
 		PurchaseSubscriptionEnabled:          updatedSettings.PurchaseSubscriptionEnabled,
 		PurchaseSubscriptionURL:              updatedSettings.PurchaseSubscriptionURL,
+		MaintenanceModeEnabled:               updatedSettings.MaintenanceModeEnabled,
+		MaintenanceModeMessage:               updatedSettings.MaintenanceModeMessage,
+		MaintenanceModeStartedAt:             updatedSettings.MaintenanceModeStartedAt,
 		DefaultConcurrency:                   updatedSettings.DefaultConcurrency,
 		DefaultBalance:                       updatedSettings.DefaultBalance,
 		EnableModelFallback:                  updatedSettings.EnableModelFallback,
@@ -498,6 +522,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.SiteLogo != after.SiteLogo {
 		changed = append(changed, "site_logo")
 	}
+	if before.GuideGroupImage != after.GuideGroupImage {
+		changed = append(changed, "guide_group_image")
+	}
 	if before.SiteSubtitle != after.SiteSubtitle {
 		changed = append(changed, "site_subtitle")
 	}
@@ -515,6 +542,12 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	}
 	if before.HideCcsImportButton != after.HideCcsImportButton {
 		changed = append(changed, "hide_ccs_import_button")
+	}
+	if before.MaintenanceModeEnabled != after.MaintenanceModeEnabled {
+		changed = append(changed, "maintenance_mode_enabled")
+	}
+	if before.MaintenanceModeMessage != after.MaintenanceModeMessage {
+		changed = append(changed, "maintenance_mode_message")
 	}
 	if before.DefaultConcurrency != after.DefaultConcurrency {
 		changed = append(changed, "default_concurrency")

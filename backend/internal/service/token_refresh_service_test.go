@@ -271,7 +271,7 @@ func TestTokenRefreshService_RefreshWithRetry_RefreshFailed(t *testing.T) {
 		Type:     AccountTypeOAuth,
 	}
 	refresher := &tokenRefresherStub{
-		err: errors.New("refresh failed"),
+		err: errors.New("network timeout"),
 	}
 
 	err := service.refreshWithRetry(context.Background(), account, refresher)
@@ -279,6 +279,58 @@ func TestTokenRefreshService_RefreshWithRetry_RefreshFailed(t *testing.T) {
 	require.Equal(t, 0, repo.updateCalls)   // 刷新失败不应更新
 	require.Equal(t, 0, invalidator.calls)  // 刷新失败不应触发缓存失效
 	require.Equal(t, 1, repo.setErrorCalls) // 应设置错误状态
+}
+
+func TestTokenRefreshService_RefreshWithRetry_OAuth401WarningOnly(t *testing.T) {
+	repo := &tokenRefreshAccountRepo{}
+	invalidator := &tokenCacheInvalidatorStub{}
+	cfg := &config.Config{
+		TokenRefresh: config.TokenRefreshConfig{
+			MaxRetries:          2,
+			RetryBackoffSeconds: 0,
+		},
+	}
+	service := NewTokenRefreshService(repo, nil, nil, nil, nil, invalidator, nil, cfg)
+	account := &Account{
+		ID:       15,
+		Platform: PlatformOpenAI,
+		Type:     AccountTypeOAuth,
+	}
+	refresher := &tokenRefresherStub{
+		err: errors.New("Authentication failed (401): Encountered invalidated oauth token for user, failing request"),
+	}
+
+	err := service.refreshWithRetry(context.Background(), account, refresher)
+	require.Error(t, err)
+	require.Equal(t, 0, repo.updateCalls)
+	require.Equal(t, 0, invalidator.calls)
+	require.Equal(t, 0, repo.setErrorCalls)
+}
+
+func TestTokenRefreshService_RefreshWithRetry_OAuth401HardDisabled(t *testing.T) {
+	repo := &tokenRefreshAccountRepo{}
+	invalidator := &tokenCacheInvalidatorStub{}
+	cfg := &config.Config{
+		TokenRefresh: config.TokenRefreshConfig{
+			MaxRetries:          2,
+			RetryBackoffSeconds: 0,
+		},
+	}
+	service := NewTokenRefreshService(repo, nil, nil, nil, nil, invalidator, nil, cfg)
+	account := &Account{
+		ID:       16,
+		Platform: PlatformOpenAI,
+		Type:     AccountTypeOAuth,
+	}
+	refresher := &tokenRefresherStub{
+		err: errors.New("Authentication failed (401): Your OpenAI account has been deactivated, please check your email for more information."),
+	}
+
+	err := service.refreshWithRetry(context.Background(), account, refresher)
+	require.Error(t, err)
+	require.Equal(t, 0, repo.updateCalls)
+	require.Equal(t, 0, invalidator.calls)
+	require.Equal(t, 1, repo.setErrorCalls)
 }
 
 // TestTokenRefreshService_RefreshWithRetry_AntigravityRefreshFailed 测试 Antigravity 刷新失败不设置错误状态
@@ -355,6 +407,49 @@ func TestIsNonRetryableRefreshError(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			result := isNonRetryableRefreshError(tt.err)
+			require.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+func TestIsOAuthWarningOnlyRefreshError(t *testing.T) {
+	tests := []struct {
+		name     string
+		err      error
+		expected bool
+	}{
+		{name: "nil_error", err: nil, expected: false},
+		{name: "network_error", err: errors.New("network timeout"), expected: false},
+		{name: "http_401", err: errors.New("HTTP 401 unauthorized"), expected: true},
+		{name: "invalid_bearer", err: errors.New("Authentication failed (401): Invalid bearer token"), expected: true},
+		{name: "invalidated_oauth", err: errors.New("Encountered invalidated oauth token for user, failing request"), expected: true},
+		{name: "unauthenticated", err: errors.New("upstream returned UNAUTHENTICATED"), expected: true},
+		{name: "deactivated_account", err: errors.New("Your OpenAI account has been deactivated, please check your email"), expected: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := isOAuthWarningOnlyRefreshError(tt.err)
+			require.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+func TestIsHardDisabledOAuthAuthMessage(t *testing.T) {
+	tests := []struct {
+		name     string
+		message  string
+		expected bool
+	}{
+		{name: "empty", message: "", expected: false},
+		{name: "invalid_bearer", message: "Authentication failed (401): Invalid bearer token", expected: false},
+		{name: "deactivated", message: "Your OpenAI account has been deactivated, please check your email", expected: true},
+		{name: "organization_disabled", message: "This organization has been disabled", expected: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := isHardDisabledOAuthAuthMessage(tt.message)
 			require.Equal(t, tt.expected, result)
 		})
 	}

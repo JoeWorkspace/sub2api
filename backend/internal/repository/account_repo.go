@@ -435,10 +435,10 @@ func (r *accountRepository) Delete(ctx context.Context, id int64) error {
 }
 
 func (r *accountRepository) List(ctx context.Context, params pagination.PaginationParams) ([]service.Account, *pagination.PaginationResult, error) {
-	return r.ListWithFilters(ctx, params, "", "", "", "", 0)
+	return r.ListWithFilters(ctx, params, "", "", "", "", 0, "")
 }
 
-func (r *accountRepository) ListWithFilters(ctx context.Context, params pagination.PaginationParams, platform, accountType, status, search string, groupID int64) ([]service.Account, *pagination.PaginationResult, error) {
+func (r *accountRepository) ListWithFilters(ctx context.Context, params pagination.PaginationParams, platform, accountType, status, search string, groupID int64, role string) ([]service.Account, *pagination.PaginationResult, error) {
 	q := r.client.Account.Query()
 
 	if platform != "" {
@@ -460,6 +460,24 @@ func (r *accountRepository) ListWithFilters(ctx context.Context, params paginati
 	}
 	if groupID > 0 {
 		q = q.Where(dbaccount.HasAccountGroupsWith(dbaccountgroup.GroupIDEQ(groupID)))
+	}
+	if role != "" {
+		switch role {
+		case service.AccountRoleParent:
+			// 母号：extra.account_role == "parent"
+			q = q.Where(func(s *entsql.Selector) {
+				s.Where(sqljson.ValueEQ(dbaccount.FieldExtra, service.AccountRoleParent, sqljson.Path("account_role")))
+			})
+		case service.AccountRoleChild:
+			// 子号：extra.account_role == "child" 或 account_role 不存在（null 默认子号）
+			q = q.Where(func(s *entsql.Selector) {
+				s.Where(entsql.Or(
+					sqljson.ValueEQ(dbaccount.FieldExtra, service.AccountRoleChild, sqljson.Path("account_role")),
+					sqljson.ValueIsNull(dbaccount.FieldExtra, sqljson.Path("account_role")),
+					entsql.IsNull(dbaccount.FieldExtra),
+				))
+			})
+		}
 	}
 
 	total, err := q.Count(ctx)

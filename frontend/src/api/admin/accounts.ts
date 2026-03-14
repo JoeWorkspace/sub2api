@@ -35,6 +35,7 @@ export async function list(
     type?: string
     status?: string
     group?: string
+    role?: string
     search?: string
   },
   options?: {
@@ -66,6 +67,7 @@ export async function listWithEtag(
     type?: string
     status?: string
     search?: string
+    role?: string
   },
   options?: {
     signal?: AbortSignal
@@ -479,10 +481,12 @@ export async function exportData(options?: {
 export async function importData(payload: {
   data: AdminDataPayload
   skip_default_group_bind?: boolean
+  defaults?: Record<string, unknown>
 }): Promise<AdminDataImportResult> {
   const { data } = await apiClient.post<AdminDataImportResult>('/admin/accounts/data', {
     data: payload.data,
-    skip_default_group_bind: payload.skip_default_group_bind
+    skip_default_group_bind: payload.skip_default_group_bind,
+    defaults: payload.defaults
   })
   return data
 }

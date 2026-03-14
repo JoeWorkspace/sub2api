@@ -8,6 +8,8 @@ export default {
     switchToDark: '切换到深色模式',
     dashboard: '控制台',
     login: '登录',
+    hasAccount: '已有账号？',
+    viewGuide: '查看指南',
     getStarted: '立即开始',
     goToDashboard: '进入控制台',
     // 新增：面向用户的价值主张
@@ -107,6 +109,27 @@ export default {
     },
     footer: {
       allRightsReserved: '保留所有权利。'
+    },
+    quickStart: {
+      title: '如何开始使用？',
+      step1: {
+        title: '注册账号',
+        desc: '点击上方“免费注册”，输入邮箱和密码'
+      },
+      step2: {
+        title: '兑换码',
+        desc: '在“兑换”页面输入你的兑换码'
+      },
+      step3: {
+        title: '创建 API 密钥',
+        desc: '在“API 密钥”页面创建密钥并选择分组'
+      },
+      step4: {
+        title: '配置客户端',
+        desc: '点击“使用密钥”获取配置，开始使用'
+      },
+      goRegister: '立即注册',
+      goGuide: '查看完整指南'
     }
   },
 
@@ -280,6 +303,10 @@ export default {
     github: 'GitHub',
     mySubscriptions: '我的订阅',
     buySubscription: '购买订阅',
+    guide: '使用指南',
+    support: '公开工单',
+    myTickets: '我的工单',
+    tickets: '工单处理',
     docs: '文档'
   },
 
@@ -432,6 +459,109 @@ export default {
   },
 
   // Groups (shared)
+  support: {
+    title: '工单系统',
+    communityTitle: '社区工单',
+    myTitle: '我的工单',
+    detailTitle: '工单详情',
+    subtitle: '登录用户提单与处理进度',
+    publicBoard: '社区工单',
+    memberBoard: '会员工单',
+    myBoard: '我的管理',
+    description: '这里是登录用户可见的工单区。提单会绑定当前账号和邮箱，其他已登录用户可以评论给出方案，提单人确认解决后再交管理员审核奖励。',
+    myDescription: '这里是你自己发布的工单管理页。你可以查看自己的提问进度、补充上下文，并把已经解决的回复提交给管理员复审。',
+    boardTitle: '社区工单池',
+    boardHint: '这里展示站内公告型工单和社区协作工单。你自己的提问和后续跟进，请进入“我的工单”。',
+    myTicketsTab: '我的工单',
+    communityTicketsTab: '社区工单',
+    goToMyTickets: '进入我的工单',
+    formTitle: '提交新工单',
+    formHint: '描述越具体，处理越快。适合提交账号问题、节点异常、充值问题、功能建议和悬赏需求。',
+    submitTicket: '提交工单',
+    submitSuccess: '工单已提交',
+    submitFailed: '提交工单失败',
+    loadFailed: '加载工单失败',
+    invalidTicket: '工单编号无效',
+    backToList: '返回工单列表',
+    ticketContent: '工单内容',
+    officialReply: '官方回复',
+    publicNotice: '工单对已登录用户可见，请不要提交密码、令牌、付款截图原图等敏感信息。',
+    currentAccountNotice: '工单必须绑定当前登录账号提交。邮箱会随工单一起展示，用于标识是谁发起的请求。',
+    createdAt: '创建时间',
+    updatedAt: '最近更新',
+    reporterLabel: '提问人',
+    reporterEmailLabel: '提问邮箱',
+    emptyTitle: '还没有工单',
+    emptyDescription: '你可以先提交第一条工单，让其他用户参与解决。',
+    myEmptyTitle: '你还没有发布工单',
+    myEmptyDescription: '从这里提交第一条工单，后续进度、评论和采纳都在这里管理。',
+    stats: {
+      total: '总工单',
+      open: '处理中',
+      resolved: '已完结'
+    },
+    filters: {
+      searchPlaceholder: '搜索标题、正文或官方回复',
+      allCategories: '全部分类',
+      allStatuses: '全部状态'
+    },
+    fields: {
+      title: '标题',
+      category: '分类',
+      content: '详细描述',
+      reporterName: '称呼',
+      reporterEmail: '联系邮箱'
+    },
+    placeholders: {
+      title: '例如：兑换后没有到账',
+      content: '请写清楚你遇到的问题、复现步骤、预期结果，以及你已经做过的排查。'
+    },
+    categories: {
+      account: '账号问题',
+      node: '节点问题',
+      billing: '充值/计费',
+      feature: '功能建议',
+      bounty: '悬赏任务',
+      other: '其他'
+    },
+    statuses: {
+      open: '待处理',
+      inProgress: '处理中',
+      reviewPending: '待管理员审核',
+      rewarded: '奖励已发放',
+      resolved: '已解决',
+      closed: '已关闭'
+    },
+    commentsTitle: '评论区',
+    commentsHint: '用户可以在这里给出解决方案，提单人可采纳合适的回复。',
+    commentsEmpty: '还没有评论。',
+    commentPlaceholder: '补充排查思路、解决方案或相关经验。',
+    submitComment: '发表评论',
+    commentAdded: '评论已发布',
+    commentAddFailed: '发表评论失败',
+    loginToComment: '登录后才能发表评论和参与解决。',
+    markResolved: '标记这条回复已解决',
+    markResolvedSuccess: '已提交给管理员复审',
+    markResolvedFailed: '标记已解决失败',
+    markUnresolved: '改回未解决',
+    markUnresolvedSuccess: '工单已改回未解决',
+    markUnresolvedFailed: '改回未解决失败',
+    solutionStatuses: {
+      pendingReview: '待复审',
+      approved: '已采纳并奖励',
+      rejected: '复审未通过'
+    },
+    timelineTitle: '公开时间线',
+    timelineEmpty: '暂时还没有公开进展更新。',
+    timeline: {
+      created: '工单已创建',
+      note: '进展更新',
+      rewardIssued: '奖励已生成',
+      statusChanged: '状态已从 {from} 更新为 {to}'
+    }
+  },
+
+  // Groups (shared)
   groups: {
     subscription: '订阅'
   },
@@ -491,17 +621,31 @@ export default {
       noGroupDescription:
         '此 API 密钥尚未分配分组，请先在密钥列表中点击分组列进行分配，然后才能查看使用配置。',
       openai: {
-        description: '将以下配置文件添加到 Codex CLI 配置目录中。',
+        description: 'OpenAI 平台「使用密钥」教程：按下方步骤完成 Codex / OpenCode 客户端配置。',
         configTomlHint: '请确保以下内容位于 config.toml 文件的开头部分',
         note: '请确保配置目录存在。macOS/Linux 用户可运行 mkdir -p ~/.codex 创建目录。',
         noteWindows:
-          '按 Win+R，输入 %userprofile%\\.codex 打开配置目录。如目录不存在，请先手动创建。'
+          '按 Win+R 并输入 %userprofile%\\.codex 可打开配置目录，如不存在请手动创建。',
+        manualConfigTitle: '查看配置文件详情（手动配置）',
+        websocketHint: '使用 WebSocket 模式时，请在启动客户端前将这些变量写入环境变量或 .env 文件。',
+        quickSetup: {
+          title: '一键配置（推荐）',
+          description: '复制下方命令到终端（Linux / macOS）或下载脚本（Windows）执行。已有的 projects、mcp_servers 等配置会自动保留。',
+          downloadWindows: '下载 Windows 脚本',
+          unixLabel: '推荐：复制以下命令到终端运行（Linux / macOS）：',
+          unixPath: '终端',
+          windowsLabel: '推荐：复制以下 BAT 脚本运行（Windows）：',
+          windowsPath: 'BAT'
+        }
       },
       cliTabs: {
         claudeCode: 'Claude Code',
         geminiCli: 'Gemini CLI',
         codexCli: 'Codex CLI',
-        opencode: 'OpenCode'
+        codexSuite: 'Codex CLI / VSCode(Cursor) Codex 插件 / Codex App',
+        codexWebsocket: 'Codex CLI (WebSocket)',
+        opencode: 'OpenCode',
+        opencodeCli: 'OpenCode CLI'
       },
       antigravity: {
         description: '为 Antigravity 分组配置 API 访问。请根据您使用的客户端选择对应的配置方式。',
@@ -1444,6 +1588,21 @@ export default {
       allStatus: '全部状态',
       allGroups: '全部分组',
       oauthType: 'OAuth',
+      // Account role
+      accountRole: '账号角色',
+      roleParent: '母号',
+      roleChild: '子号',
+      allRoles: '全部角色',
+      roleHint: '母号将在所有子号不可用后才被使用',
+      // Import defaults
+      importDefaults: '导入默认设置',
+      importDefaultsHint: '设置将在下次打开时自动填充',
+      // Proxy modes
+      proxyMode: '代理分配模式',
+      proxyModeManual: '手动指定',
+      proxyModeRandom: '随机分配',
+      proxyModeBalanced: '平均分配',
+      proxyPool: '代理池',
       // Schedulable toggle
       schedulable: '参与调度',
       schedulableHint: '开启后账号参与API请求调度',
@@ -2518,6 +2677,50 @@ export default {
       deleteConfirm: '确定要删除该公告吗？此操作无法撤销。'
     },
 
+    tickets: {
+      title: '工单处理',
+      description: '查看公开工单并更新处理状态与公开回复',
+      searchPlaceholder: '搜索标题、邮箱或内容',
+      allCategories: '全部分类',
+      allStatuses: '全部状态',
+      allVisibility: '全部可见性',
+      visibility: '可见性',
+      visibilityPublic: '公开',
+      visibilityHidden: '隐藏',
+      publicReply: '公开回复',
+      publicReplyPlaceholder: '处理结果、补充说明或后续计划会展示在公开工单详情页。',
+      timelineTitle: '处理时间线',
+      timelineEmpty: '还没有处理记录。',
+      addUpdate: '添加更新',
+      addUpdatePlaceholder: '记录本次处理进展。设为公开后会显示在公开时间线里。',
+      updateAdded: '处理更新已添加',
+      addUpdateFailed: '添加处理更新失败',
+      rewardSectionTitle: '奖励码发放',
+      rewardGroup: '奖励分组',
+      selectRewardGroup: '选择订阅分组',
+      rewardDays: '奖励天数',
+      rewardDaysUnit: '天',
+      rewardNote: '备注',
+      generateReward: '生成奖励码',
+      rewardGenerated: '奖励码已生成',
+      rewardGenerateFailed: '生成奖励码失败',
+      latestRewardCode: '最新生成的奖励码',
+      rewardEmpty: '还没有发放奖励码。',
+      commentsTitle: '社区评论',
+      commentsEmpty: '还没有评论。',
+      reviewNotePlaceholder: '填写复审说明，拒绝时建议写清原因。',
+      approveAndReward: '通过并发奖励',
+      rejectSolution: '驳回方案',
+      reviewFailed: '复审失败',
+      reviewRejected: '已驳回该方案',
+      editTicket: '编辑工单',
+      emptyTitle: '暂无工单',
+      emptyDescription: '公开工单提交后会在这里集中处理。',
+      loadFailed: '加载工单失败',
+      saveFailed: '保存工单失败',
+      saveSuccess: '工单已更新'
+    },
+
     // Promo Codes
     promo: {
       title: '优惠码管理',
@@ -3446,10 +3649,10 @@ export default {
         secretKeyHint: '服务端验证密钥（请保密）',
         secretKeyConfiguredHint: '密钥已配置，留空以保留当前值。'
       },
-      linuxdo: {
-        title: 'LinuxDo Connect 登录',
-        description: '配置 LinuxDo Connect OAuth，用于 Sub2API 用户登录',
-        enable: '启用 LinuxDo 登录',
+        linuxdo: {
+          title: 'LinuxDo Connect 登录',
+          description: '配置 LinuxDo Connect OAuth，用于 Sub2API 用户登录',
+          enable: '启用 LinuxDo 登录',
         enableHint: '在登录/注册页面显示 LinuxDo 登录入口',
         clientId: 'Client ID',
         clientIdPlaceholder: '例如：hprJ5pC3...',
@@ -3461,13 +3664,23 @@ export default {
         clientSecretConfiguredHint: '密钥已配置，留空以保留当前值。',
         redirectUrl: '回调地址（Redirect URL）',
         redirectUrlPlaceholder: 'https://your-domain.com/api/v1/auth/oauth/linuxdo/callback',
-        redirectUrlHint: '需与 Connect.Linux.Do 中配置的回调地址一致（必须是 http(s) 完整 URL）',
-        quickSetCopy: '使用当前站点生成并复制',
-        redirectUrlSetAndCopied: '已使用当前站点生成回调地址并复制到剪贴板'
-      },
-      defaults: {
-        title: '用户默认设置',
-        description: '新用户的默认值',
+          redirectUrlHint: '需与 Connect.Linux.Do 中配置的回调地址一致（必须是 http(s) 完整 URL）',
+          quickSetCopy: '使用当前站点生成并复制',
+          redirectUrlSetAndCopied: '已使用当前站点生成回调地址并复制到剪贴板'
+        },
+        maintenance: {
+          title: '维护模式',
+          description: '开启后拦截除管理员外的接口和网关流量，适合更新代码或批量导入账号时使用。',
+          enabled: '开启维护模式',
+          enabledHint: '普通用户请求将返回 503，管理员后台仍可继续操作。',
+          startedAt: '维护开始时间：{time}',
+          message: '维护提示文案',
+          messagePlaceholder: '例如：系统正在维护中，请稍后再试',
+          messageHint: '会作为维护模式下的返回文案；留空则使用默认提示。'
+        },
+        defaults: {
+          title: '用户默认设置',
+          description: '新用户的默认值',
         defaultBalance: '默认余额',
         defaultBalanceHint: '新用户的初始余额',
         defaultConcurrency: '默认并发数',
@@ -3492,9 +3705,11 @@ export default {
         docUrlHint: '文档网站的链接。留空则隐藏文档链接。',
         docUrlPlaceholder: 'https://docs.example.com',
         siteLogo: '站点Logo',
+        guideGroupImage: '指南页微信群二维码',
         uploadImage: '上传图片',
         remove: '移除',
         logoHint: 'PNG、JPG 或 SVG 格式，最大 300KB。建议：80x80px 正方形图片。',
+        guideGroupImageHint: '显示在 /guide 页面顶部。PNG、JPG 或 SVG 格式，最大 300KB。建议使用清晰的正方形二维码图片。',
         logoSizeError: '图片大小超过 300KB 限制（{size}KB）',
         logoTypeError: '请选择图片文件',
         logoReadError: '读取图片文件失败',
@@ -3972,5 +4187,156 @@ export default {
           '<div style="line-height: 1.7;"><p style="margin-bottom: 12px;">点击确认创建您的 API 密钥。</p><div style="padding: 8px 12px; background: #fee2e2; border-left: 3px solid #ef4444; border-radius: 4px; font-size: 13px; margin-bottom: 12px;"><b>⚠️ 重要：</b><ul style="margin: 8px 0 0 16px;"><li>创建后请立即复制密钥（sk-xxx）</li><li>密钥只显示一次，丢失需重新生成</li></ul></div><p style="padding: 8px 12px; background: #f0fdf4; border-left: 3px solid #10b981; border-radius: 4px; font-size: 13px;"><b>🚀 如何使用：</b><br/>将密钥配置到支持 OpenAI 接口的任何客户端（如 ChatBox、OpenCat 等），即可开始使用！</p><p style="margin-top: 12px; color: #10b981; font-weight: 600;">👉 点击"创建"按钮</p></div>'
       }
     }
+  },
+  guide: {
+    title: '使用指南',
+      subtitle: '按照以下步骤快速开始使用',
+      copy: '复制',
+      nav: {
+        install: '安装客户端',
+        redeem: '兑换码',
+        apikey: 'API 密钥',
+        config: '配置教程',
+        faq: '常见问题'
+      },
+      install: {
+        title: '安装 Codex 客户端',
+        desc: '选择你偏好的客户端，并按步骤完成安装',
+        vscode: {
+          step1: {
+            title: '安装 Codex VSCode 插件',
+            desc: '打开 VSCode，在扩展市场搜索“Codex”，找到 OpenAI Codex 插件后点击安装。'
+          },
+          step2: {
+            title: '重启 VSCode',
+            desc: '安装完成后重启 VSCode，使插件生效。重启后你应该能在侧边栏看到 Codex 图标。'
+          }
+        },
+        cli: {
+          step1: {
+            title: '安装 Node.js',
+            desc: '需要 Node.js 22 或更高版本。点击下方按钮下载适合你系统的安装包。',
+            link: '官方下载',
+            downloadWin: '下载 Windows 版 (.msi)',
+            downloadMac: '下载 macOS 版 (.pkg)',
+            downloadLinux: '前往 Node.js 下载页',
+            otherOS: '其他平台'
+          },
+          step2: {
+            title: '安装 Codex CLI',
+            desc: '打开终端，运行以下命令安装 Codex：'
+          },
+          step3: {
+            title: '验证安装',
+            desc: '安装完成后，运行以下命令验证：'
+          }
+        },
+        app: {
+          step1: {
+            title: '下载 Codex App',
+            desc: 'Codex App 是 OpenAI 推出的桌面客户端，支持多任务、Git 集成和工作流自动化。点击下方按钮下载。'
+          },
+          downloadWin: '从 Microsoft Store 获取',
+          downloadMac: '下载 macOS 版 (.dmg)',
+          linuxSoon: 'Linux 即将支持',
+          official: '官方页面',
+          step2: {
+            title: '登录',
+            desc: '安装完成后打开 Codex App，使用你的 OpenAI API Key 登录（即本平台生成的 API 密钥）。'
+          },
+          step3: {
+            title: '选择项目并开始使用',
+            desc: '登录后选择本地项目目录，并使用 “Local” 模式开始。支持并行线程、代码审查和 Git 操作。'
+          }
+        }
+      },
+      redeem: {
+        title: '兑换码使用教程',
+        desc: '按照以下步骤完成兑换',
+        step1: {
+          title: '注册账号',
+          desc: '访问本站，点击首页右上角“登录”按钮，再点击“创建账号”。填写邮箱和密码后，点击“创建账号”完成注册。'
+        },
+        step2: {
+          title: '使用兑换码',
+          desc: '注册并登录后，点击左侧栏“兑换”，进入兑换页面。将完整兑换码粘贴到输入框中，然后点击确认按钮。',
+          tip: '请粘贴完整兑换码，不要带多余空格。兑换码有效期从首次使用开始计算，未使用前不会计时。'
+        },
+        step3: {
+          title: '确认订阅已生效',
+          desc: '兑换成功后，点击左侧栏“我的订阅”。确认订阅卡片显示“激活”状态，并检查额度和到期时间。如额度尚未刷新，请稍等片刻后刷新页面。'
+        },
+        next: '兑换完成！下一步请创建 API 密钥'
+      },
+      apikey: {
+        title: 'API 密钥教程',
+        desc: '创建密钥并获取各平台配置方式',
+        step1: {
+          title: '进入 API 密钥页面',
+          desc: '点击左侧栏“API 密钥”，进入密钥管理页面。如果你还没有密钥，页面会提示你创建。'
+        },
+        step2: {
+          title: '创建 API 密钥',
+          desc: '点击“创建密钥”按钮。在弹窗中填写密钥名称，在“分组”下拉框中选择你的订阅方案分组，然后点击“创建”。',
+          tip: '分组决定该密钥可访问哪些模型。请选择与你已兑换订阅方案对应的分组。'
+        },
+        step3: {
+          title: '获取配置',
+          desc: '创建成功后，在密钥列表中点击“使用密钥”按钮。弹窗会显示 Codex CLI / VSCode 插件等客户端的配置说明。'
+        }
+      },
+      config: {
+        title: '配置教程',
+        desc: '将你的客户端配置到本平台',
+        tabs: {
+          auto: '自动配置（推荐）',
+          manual: '手动配置'
+        },
+        auto: {
+          recommend: '推荐使用自动配置',
+          desc: '在 API 密钥页面点击“使用密钥”，即可获取自动配置命令。复制到终端运行即可，无需手动编辑文件。',
+          step1: {
+            title: '打开“使用密钥”弹窗',
+            desc: '在 API 密钥页面找到你的密钥，并点击操作列中的“使用密钥”按钮。'
+          },
+          step2: {
+            title: '复制并运行配置命令',
+            desc: '在弹窗中选择你的客户端类型和操作系统，然后复制显示的命令到终端中执行。配置完成后重启终端或客户端。'
+          }
+        },
+        manual: {
+          intro: '如果自动配置不可用，你也可以手动编辑配置文件。',
+          username: '用户名',
+          step1: {
+            title: '找到配置目录',
+            desc: '进入用户目录下的 .codex 文件夹。如果不存在，请手动创建，并在其中新建 auth.json 和 config.toml 文件。'
+          },
+          step2: {
+            desc: '将以下内容写入 auth.json，并把 sk-xxx 替换为你的真实 API 密钥：',
+            warning: '请务必将 sk-xxx 替换为你在本站创建的真实 API 密钥！'
+          },
+          step3: {
+            desc: '将以下内容写入 config.toml（可直接复制粘贴）：'
+          },
+          step4: {
+            title: '重启客户端',
+            desc: '配置完成后，重启终端或 VSCode，然后进入你的项目目录，运行 codex 命令即可开始使用。'
+          }
+        }
+      },
+      faq: {
+        title: '常见问题',
+        desc: '遇到问题？先看看这里有没有答案',
+        q1: '为什么兑换后余额没有增加？',
+        a1: '订阅套餐不会增加账户余额。API 调用只会消耗订阅套餐额度，不会扣账户余额。你可以在“我的订阅”中查看剩余额度。',
+        q2: '为什么看不到 5.4 模型？',
+        a2: '在 API 模式下，Codex 会隐藏 5.4 模型的展示名称。实际调用模型仍以配置文件为准。修改配置文件后，不要再手动切换 Codex 里的模型，否则需要重新编辑模型字段；无论哪种情况，修改后都建议重启客户端。实际调用模型可在网站“用量”页面查看。',
+        q3: '配置后还是连不上怎么办？',
+        a3: '请检查以下几项：\n1. 确认 API 密钥填写正确且没有多余空格\n2. 确认 config.toml 中的 base_url 为 https://risingsun.top/v1\n3. 确认你已经重启终端或 VSCode\n4. 确认订阅状态为“激活”',
+        q4: '创建密钥时分组应该怎么选？',
+        a4: '分组由管理员创建，对应不同的订阅套餐和模型权限。请选择与你兑换套餐一致的分组；如果不确定，请联系管理员。',
+        q5: '兑换码有效期从什么时候开始算？',
+        a5: '兑换码有效期从首次使用（兑换）开始计算，未使用前不会计时。'
+      }
   }
 }

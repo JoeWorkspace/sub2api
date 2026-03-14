@@ -75,6 +75,62 @@ type Config struct {
 	Gemini                  GeminiConfig                  `mapstructure:"gemini"`
 	Update                  UpdateConfig                  `mapstructure:"update"`
 	Idempotency             IdempotencyConfig             `mapstructure:"idempotency"`
+	Goofish                 GoofishConfig                 `mapstructure:"goofish"`
+}
+
+// GoofishConfig 闲管家虚拟货源对接配置
+type GoofishConfig struct {
+	Enabled       bool         `mapstructure:"enabled"`
+	MchID         string       `mapstructure:"mch_id"`          // 货源方商户ID (填入闲管家"货源授权信息")
+	MchSecret     string       `mapstructure:"mch_secret"`      // 货源方商户密钥
+	AppID         string       `mapstructure:"app_id"`          // 闲管家应用AppKey
+	AppSecret     string       `mapstructure:"app_secret"`      // 闲管家应用AppSecret
+	DefaultUserID int64        `mapstructure:"default_user_id"` // 生成密钥归属的用户ID
+	KeyNamePrefix string       `mapstructure:"key_name_prefix"` // Key名称前缀 (默认"闲鱼")
+	SKUs          []GoofishSKU `mapstructure:"skus"`            // SKU规格配置列表
+}
+
+// GoofishSKU 闲管家商品规格配置 (每个SKU对应闲管家的一个"规格")
+type GoofishSKU struct {
+	ProductSKU int64   `mapstructure:"product_sku"` // 管家规格ID (唯一匹配键, 从闲管家后台获取)
+	Name       string  `mapstructure:"name"`        // 规格名称 (用于Key命名和日志)
+	Quota      float64 `mapstructure:"quota"`       // 总额度 (USD), 余额型直接设置
+	DailyQuota float64 `mapstructure:"daily_quota"` // 每日额度 (USD), 订阅型: 总额度 = daily_quota × expiry_days
+	ExpiryDays int     `mapstructure:"expiry_days"` // 过期天数 (0=永不过期)
+	RedeemType string  `mapstructure:"redeem_type"` // 发货类型: balance/subscription, 留空则自动推断
+	GroupID    *int64  `mapstructure:"group_id"`    // 可选: 绑定分组ID
+	KeyName    string  `mapstructure:"key_name"`    // 可选: 自定义Key名称 (覆盖自动生成)
+}
+
+// TotalQuota 计算SKU的总配额
+// 优先使用 Quota (余额型); 若未设置则用 DailyQuota × ExpiryDays (订阅型)
+func (s *GoofishSKU) TotalQuota() float64 {
+	if s.Quota > 0 {
+		return s.Quota
+	}
+	if s.DailyQuota > 0 && s.ExpiryDays > 0 {
+		return s.DailyQuota * float64(s.ExpiryDays)
+	}
+	return 0
+}
+
+const (
+	GoofishRedeemTypeBalance      = "balance"
+	GoofishRedeemTypeSubscription = "subscription"
+)
+
+// ResolveRedeemType 返回 SKU 实际发货类型。
+// 规则：显式 redeem_type 优先；否则有 group_id 或 daily_quota 视为订阅码，其余视为余额码。
+func (s *GoofishSKU) ResolveRedeemType() string {
+	redeemType := strings.ToLower(strings.TrimSpace(s.RedeemType))
+	switch redeemType {
+	case GoofishRedeemTypeBalance, GoofishRedeemTypeSubscription:
+		return redeemType
+	}
+	if s.GroupID != nil || s.DailyQuota > 0 {
+		return GoofishRedeemTypeSubscription
+	}
+	return GoofishRedeemTypeBalance
 }
 
 type LogConfig struct {

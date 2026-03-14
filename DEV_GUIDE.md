@@ -31,7 +31,80 @@
 | 端口 | 6379 |
 | 密码 | 无 |
 
+### Docker 本地依赖（推荐）
+
+如果你不想在 Windows 本机安装 PostgreSQL / Redis，可以直接用仓库里的本地依赖编排：
+
+```powershell
+cd D:\myprogram\codexer\sub2api\deploy
+docker compose -f docker-compose.dev-deps.yml up -d
+docker compose -f docker-compose.dev-deps.yml ps
+```
+
+默认会暴露到宿主机：
+
+| 服务 | 宿主机端口 | 容器内端口 |
+|------|-----------|-----------|
+| PostgreSQL | `15432` | `5432` |
+| Redis | `16379` | `6379` |
+
+停止依赖：
+
+```powershell
+cd D:\myprogram\codexer\sub2api\deploy
+docker compose -f docker-compose.dev-deps.yml down
+```
+
+### 本机启动后端（配合 Docker 依赖）
+
+仓库已补一套本地运行示例：
+
+- 环境变量样例：`backend/.env.local.example`
+- 启动脚本：`backend/run-local.ps1`
+
+使用方式：
+
+```powershell
+cd D:\myprogram\codexer\sub2api\backend
+Copy-Item .env.local.example .env.local
+.\run-local.ps1
+```
+
+说明：
+
+- 首次启动会因为 `AUTO_SETUP=true` 自动初始化数据库并写入 `backend/.local-data/config.yaml`
+- `run-local.ps1` 会自动设置 `GOARCH=amd64` 和仓库内 `GOCACHE`，避免这台机器上默认 `386` 带来的编译问题
+- 这套配置默认连接 `127.0.0.1:15432` 和 `127.0.0.1:16379`
+
 ### 开发工具
+
+### 运维小脚本
+
+仓库里提供了一个批量清理账号异常状态的脚本：
+
+- `tools/clear_account_states.py`
+- `tools/watch_invalid_bearer_401.py`
+
+默认只做预览，不会真正写入。常见用法：
+
+```powershell
+$env:SUB2API_TOKEN = "你的管理员 token"
+python .\tools\clear_account_states.py
+python .\tools\clear_account_states.py --execute
+python .\tools\clear_account_states.py --all-actions --execute
+python .\tools\clear_account_states.py --error-contains "Authentication failed (401): Invalid bearer token" --execute
+python .\tools\clear_account_states.py --error-regex "^Authentication failed \(401\): .*" --execute
+python .\tools\watch_invalid_bearer_401.py --execute --interval-seconds 60
+```
+
+说明：
+
+- 默认过滤 `status=error`
+- 默认动作是 `clear-error`
+- `--all-actions` 会额外清理 `clear-rate-limit` 和 `temp-unschedulable`
+- 可用 `--error-contains` 或 `--error-regex` 进一步限制只清某类错误文案
+- `watch_invalid_bearer_401.py` 默认持续巡检 `openai + oauth + status=error + Authentication failed (401): ...`
+- 监控脚本默认只预览；加 `--execute` 后会每轮自动清理
 
 ```bash
 # golangci-lint v2.7

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand"
 	"net/http"
 	"strconv"
 	"strings"
@@ -129,6 +130,8 @@ type BulkUpdateAccountsRequest struct {
 	AccountIDs              []int64        `json:"account_ids" binding:"required,min=1"`
 	Name                    string         `json:"name"`
 	ProxyID                 *int64         `json:"proxy_id"`
+	ProxyMode               *string        `json:"proxy_mode"`  // "manual" | "random" | "balanced"
+	ProxyIDs                []int64        `json:"proxy_ids"`   // 参与分配的代理 ID 列表
 	Concurrency             *int           `json:"concurrency"`
 	Priority                *int           `json:"priority"`
 	RateMultiplier          *float64       `json:"rate_multiplier"`
@@ -212,8 +215,9 @@ func (h *AccountHandler) List(c *gin.Context) {
 	if groupIDStr := c.Query("group"); groupIDStr != "" {
 		groupID, _ = strconv.ParseInt(groupIDStr, 10, 64)
 	}
+	role := c.Query("role")
 
-	accounts, total, err := h.adminService.ListAccounts(c.Request.Context(), page, pageSize, platform, accountType, status, search, groupID)
+	accounts, total, err := h.adminService.ListAccounts(c.Request.Context(), page, pageSize, platform, accountType, status, search, groupID, role)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -1054,6 +1058,7 @@ func (h *AccountHandler) BulkUpdate(c *gin.Context) {
 
 	hasUpdates := req.Name != "" ||
 		req.ProxyID != nil ||
+		(req.ProxyMode != nil && len(req.ProxyIDs) > 0) ||
 		req.Concurrency != nil ||
 		req.Priority != nil ||
 		req.RateMultiplier != nil ||
@@ -1065,6 +1070,49 @@ func (h *AccountHandler) BulkUpdate(c *gin.Context) {
 
 	if !hasUpdates {
 		response.BadRequest(c, "No updates provided")
+		return
+	}
+
+	// 处理代理分配模式
+	if req.ProxyMode != nil && len(req.ProxyIDs) > 0 && (*req.ProxyMode == "random" || *req.ProxyMode == "balanced") {
+		// 随机/平均分配模式：为每个账号单独更新代理
+		var successIDs []int64
+		var failedIDs []int64
+		for i, accountID := range req.AccountIDs {
+			var pid int64
+			switch *req.ProxyMode {
+			case "random":
+				pid = req.ProxyIDs[rand.Intn(len(req.ProxyIDs))]
+			case "balanced":
+				pid = req.ProxyIDs[i%len(req.ProxyIDs)]
+			}
+			singleReq := &service.BulkUpdateAccountsInput{
+				AccountIDs:            []int64{accountID},
+				Name:                  req.Name,
+				ProxyID:               &pid,
+				Concurrency:           req.Concurrency,
+				Priority:              req.Priority,
+				RateMultiplier:        req.RateMultiplier,
+				Status:                req.Status,
+				Schedulable:           req.Schedulable,
+				GroupIDs:              req.GroupIDs,
+				Credentials:           req.Credentials,
+				Extra:                 req.Extra,
+				SkipMixedChannelCheck: skipCheck,
+			}
+			_, err := h.adminService.BulkUpdateAccounts(c.Request.Context(), singleReq)
+			if err != nil {
+				failedIDs = append(failedIDs, accountID)
+			} else {
+				successIDs = append(successIDs, accountID)
+			}
+		}
+		response.Success(c, &service.BulkUpdateAccountsResult{
+			Success:    len(successIDs),
+			Failed:     len(failedIDs),
+			SuccessIDs: successIDs,
+			FailedIDs:  failedIDs,
+		})
 		return
 	}
 
@@ -1580,7 +1628,7 @@ func (h *AccountHandler) BatchRefreshTier(c *gin.Context) {
 	accounts := make([]*service.Account, 0)
 
 	if len(req.AccountIDs) == 0 {
-		allAccounts, _, err := h.adminService.ListAccounts(ctx, 1, 10000, "gemini", "oauth", "", "", 0)
+		allAccounts, _, err := h.adminService.ListAccounts(ctx, 1, 10000, "gemini", "oauth", "", "", 0, "")
 		if err != nil {
 			response.ErrorFrom(c, err)
 			return

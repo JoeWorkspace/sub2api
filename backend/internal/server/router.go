@@ -28,6 +28,9 @@ func SetupRouter(
 	cfg *config.Config,
 	redisClient *redis.Client,
 ) *gin.Engine {
+	maintenanceBlock := middleware2.MaintenanceMode(settingService, false)
+	maintenanceAllowAdmin := middleware2.MaintenanceMode(settingService, true)
+
 	// 应用中间件
 	r.Use(middleware2.RequestLogger())
 	r.Use(middleware2.Logger())
@@ -48,7 +51,7 @@ func SetupRouter(
 	}
 
 	// 注册路由
-	registerRoutes(r, handlers, jwtAuth, adminAuth, apiKeyAuth, apiKeyService, subscriptionService, opsService, cfg, redisClient)
+	registerRoutes(r, handlers, jwtAuth, adminAuth, apiKeyAuth, apiKeyService, subscriptionService, opsService, cfg, redisClient, maintenanceBlock, maintenanceAllowAdmin)
 
 	return r
 }
@@ -65,6 +68,8 @@ func registerRoutes(
 	opsService *service.OpsService,
 	cfg *config.Config,
 	redisClient *redis.Client,
+	maintenanceBlock gin.HandlerFunc,
+	maintenanceAllowAdmin gin.HandlerFunc,
 ) {
 	// 通用路由（健康检查、状态等）
 	routes.RegisterCommonRoutes(r)
@@ -73,8 +78,12 @@ func registerRoutes(
 	v1 := r.Group("/api/v1")
 
 	// 注册各模块路由
-	routes.RegisterAuthRoutes(v1, h, jwtAuth, redisClient)
-	routes.RegisterUserRoutes(v1, h, jwtAuth)
+	routes.RegisterSupportTicketRoutes(v1, h, jwtAuth, maintenanceAllowAdmin)
+	routes.RegisterAuthRoutes(v1, h, jwtAuth, redisClient, maintenanceBlock, maintenanceAllowAdmin)
+	routes.RegisterUserRoutes(v1, h, jwtAuth, maintenanceAllowAdmin)
 	routes.RegisterAdminRoutes(v1, h, adminAuth)
-	routes.RegisterGatewayRoutes(r, h, apiKeyAuth, apiKeyService, subscriptionService, opsService, cfg)
+	routes.RegisterGatewayRoutes(r, h, apiKeyAuth, apiKeyService, subscriptionService, opsService, cfg, maintenanceBlock)
+
+	// 闲管家虚拟货源接口
+	routes.RegisterGoofishRoutes(r, h, cfg, maintenanceBlock)
 }

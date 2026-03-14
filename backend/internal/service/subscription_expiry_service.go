@@ -10,15 +10,17 @@ import (
 // SubscriptionExpiryService periodically updates expired subscription status.
 type SubscriptionExpiryService struct {
 	userSubRepo UserSubscriptionRepository
+	settingSvc  *SettingService
 	interval    time.Duration
 	stopCh      chan struct{}
 	stopOnce    sync.Once
 	wg          sync.WaitGroup
 }
 
-func NewSubscriptionExpiryService(userSubRepo UserSubscriptionRepository, interval time.Duration) *SubscriptionExpiryService {
+func NewSubscriptionExpiryService(userSubRepo UserSubscriptionRepository, settingSvc *SettingService, interval time.Duration) *SubscriptionExpiryService {
 	return &SubscriptionExpiryService{
 		userSubRepo: userSubRepo,
+		settingSvc:  settingSvc,
 		interval:    interval,
 		stopCh:      make(chan struct{}),
 	}
@@ -59,6 +61,10 @@ func (s *SubscriptionExpiryService) Stop() {
 func (s *SubscriptionExpiryService) runOnce() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+
+	if s.settingSvc != nil && s.settingSvc.IsMaintenanceModeEnabled(ctx) {
+		return
+	}
 
 	updated, err := s.userSubRepo.BatchUpdateExpiredStatus(ctx)
 	if err != nil {

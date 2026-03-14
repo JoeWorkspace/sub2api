@@ -72,8 +72,106 @@
           </nav>
         </div>
 
-        <!-- Code Blocks (Stacked for multi-file platforms) -->
-        <div class="space-y-4">
+        <div
+          v-if="showOpenAIQuickSetup"
+          class="p-4 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 space-y-3"
+        >
+          <div>
+            <p class="text-sm font-semibold text-emerald-800 dark:text-emerald-200">
+              {{ t('keys.useKeyModal.openai.quickSetup.title') }}
+            </p>
+            <p class="text-xs text-emerald-600 dark:text-emerald-400 mt-0.5">
+              {{ t('keys.useKeyModal.openai.quickSetup.description') }}
+            </p>
+          </div>
+
+          <div v-if="activeTab === 'windows'" class="flex flex-wrap gap-2">
+            <button
+              @click="downloadWindowsSetupScript"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+              </svg>
+              {{ t('keys.useKeyModal.openai.quickSetup.downloadWindows') }}
+            </button>
+          </div>
+
+          <div>
+            <p class="text-xs text-emerald-600 dark:text-emerald-400 mb-1.5">
+              {{ quickSetupDisplay.label }}
+            </p>
+            <div class="bg-gray-900 dark:bg-dark-900 rounded-lg overflow-hidden">
+              <div class="flex items-center justify-between px-3 py-1.5 bg-gray-800 dark:bg-dark-800 border-b border-gray-700 dark:border-dark-700">
+                <span class="text-xs text-gray-400 font-mono">{{ quickSetupDisplay.path }}</span>
+                <button
+                  @click="copyContent(quickSetupDisplay.script, 1000)"
+                  class="flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded transition-colors"
+                  :class="copiedIndex === 1000
+                    ? 'bg-green-500/20 text-green-400'
+                    : 'bg-gray-700 hover:bg-gray-600 text-gray-300 hover:text-white'"
+                >
+                  <svg v-if="copiedIndex === 1000" class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
+                  <svg v-else class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" />
+                  </svg>
+                  {{ copiedIndex === 1000 ? t('keys.useKeyModal.copied') : t('keys.useKeyModal.copy') }}
+                </button>
+              </div>
+              <pre class="p-3 text-xs font-mono text-gray-100 overflow-x-auto"><code v-text="quickSetupDisplay.script"></code></pre>
+            </div>
+          </div>
+        </div>
+
+        <details v-if="showOpenAIQuickSetup" class="group">
+          <summary class="cursor-pointer text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300 select-none flex items-center gap-1">
+            <svg class="w-4 h-4 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
+              <path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
+            </svg>
+            {{ t('keys.useKeyModal.openai.manualConfigTitle') }}
+          </summary>
+          <div class="mt-3 space-y-4">
+            <!-- Code Blocks (Stacked for multi-file platforms) -->
+            <div class="space-y-4">
+              <div
+                v-for="(file, index) in currentFiles"
+                :key="index"
+                class="relative"
+              >
+                <!-- File Hint (if exists) -->
+                <p v-if="file.hint" class="text-xs text-amber-600 dark:text-amber-400 mb-1.5 flex items-center gap-1">
+                  <Icon name="exclamationCircle" size="sm" class="flex-shrink-0" />
+                  {{ file.hint }}
+                </p>
+                <div class="bg-gray-900 dark:bg-dark-900 rounded-xl overflow-hidden">
+                  <div class="flex items-center justify-between px-4 py-2 bg-gray-800 dark:bg-dark-800 border-b border-gray-700 dark:border-dark-700">
+                    <span class="text-xs text-gray-400 font-mono">{{ file.path }}</span>
+                    <button
+                      @click="copyContent(file.content, index)"
+                      class="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg transition-colors"
+                      :class="copiedIndex === index
+                        ? 'bg-green-500/20 text-green-400'
+                        : 'bg-gray-700 hover:bg-gray-600 text-gray-300 hover:text-white'"
+                    >
+                      <svg v-if="copiedIndex === index" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                      </svg>
+                      <svg v-else class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" />
+                      </svg>
+                      {{ copiedIndex === index ? t('keys.useKeyModal.copied') : t('keys.useKeyModal.copy') }}
+                    </button>
+                  </div>
+                  <pre class="p-4 text-sm font-mono text-gray-100 overflow-x-auto"><code v-if="file.highlighted" v-html="file.highlighted"></code><code v-else v-text="file.content"></code></pre>
+                </div>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <div v-else class="space-y-4">
           <div
             v-for="(file, index) in currentFiles"
             :key="index"
@@ -165,6 +263,213 @@ interface FileConfig {
   highlighted?: string
 }
 
+interface OpenAIQuickSetupConfig {
+  unixPath: string
+  unixScript: string
+  windowsPath: string
+  windowsFilename: string
+  windowsScript: string
+}
+
+const CODEX_SUB2API_BASE_URL = 'https://risingsun.top/v1'
+
+const buildCodexSub2ApiConfigPrefix = (baseUrl: string) => `model_provider = "sub2api"
+model = "gpt-5.4"
+model_reasoning_effort = "medium"
+personality = "pragmatic"
+
+[model_providers.sub2api]
+name = "sub2api"
+base_url = "${baseUrl}"
+wire_api = "responses"`
+
+const escapeBatchLine = (value: string) => value
+  .replace(/\^/g, '^^')
+  .replace(/%/g, '%%')
+  .replace(/&/g, '^&')
+  .replace(/\|/g, '^|')
+  .replace(/</g, '^<')
+  .replace(/>/g, '^>')
+
+const toBatchEchoBlock = (content: string, indent = '') => content
+  .split('\n')
+  .map(line => line.length === 0 ? `${indent}echo(` : `${indent}echo(${escapeBatchLine(line)}`)
+  .join('\n')
+
+const buildUnixOpenCodeSetupScript = (content: string) => `bash << 'SETUP_SCRIPT'
+set -euo pipefail
+
+info() {
+  printf '%s\n' "$1"
+}
+
+fail() {
+  printf '%s\n' "$1" >&2
+  exit 1
+}
+
+trap 'fail "[ERROR] Setup failed. Please check file permissions and rerun the script."' ERR
+
+CONFIG_DIR="$HOME/.config/opencode"
+CONFIG_PATH="$CONFIG_DIR/opencode.json"
+
+info "[INFO] Writing OpenCode config to $CONFIG_PATH"
+mkdir -p "$CONFIG_DIR"
+
+if [ -f "$CONFIG_PATH" ]; then
+  cp "$CONFIG_PATH" "$CONFIG_PATH.bak"
+  info "[INFO] Existing config backed up to $CONFIG_PATH.bak"
+fi
+
+cat > "$CONFIG_PATH" << 'OPENCODE_CFG'
+${content}
+OPENCODE_CFG
+
+info "[OK] Setup completed successfully."
+info "[OK] Please fully restart VS Code, your terminal client, and Codex App (if you use it)."
+info "[OK] If it still does not work, run:"
+info "  cat ~/.config/opencode/opencode.json"
+SETUP_SCRIPT`
+
+const buildWindowsOpenCodeSetupScript = (content: string) => `@echo off
+setlocal EnableExtensions
+echo [INFO] Writing OpenCode config...
+set "configDir=%USERPROFILE%\\.config\\opencode"
+if not exist "%configDir%" mkdir "%configDir%"
+if errorlevel 1 goto :error
+set "configPath=%configDir%\\opencode.json"
+if exist "%configPath%" copy /y "%configPath%" "%configPath%.bak" >nul
+if errorlevel 1 goto :error
+
+> "%configPath%" (
+${toBatchEchoBlock(content, '  ')}
+)
+if errorlevel 1 goto :error
+
+echo [OK] Setup completed successfully.
+echo [OK] Please fully restart VS Code, your terminal client, and Codex App ^(if you use it^).
+echo [OK] If it still does not work, run:
+echo   type "%configPath%"
+exit /b 0
+
+:error
+echo [ERROR] Setup failed. Please check file permissions and rerun the script. 1>&2
+if defined configPath echo [ERROR] Expected config path: "%configPath%" 1>&2
+exit /b 1`
+
+const buildUnixCodexSetupScript = (configPrefix: string, apiKey: string) => `bash << 'SETUP_SCRIPT'
+set -euo pipefail
+
+info() {
+  printf '%s\n' "$1"
+}
+
+fail() {
+  printf '%s\n' "$1" >&2
+  exit 1
+}
+
+trap 'fail "[ERROR] Setup failed. Please check file permissions and rerun the script."' ERR
+
+CONFIG_DIR="$HOME/.codex"
+CONFIG_PATH="$CONFIG_DIR/config.toml"
+BACKUP_PATH="$CONFIG_DIR/config.toml.bak"
+AUTH_PATH="$CONFIG_DIR/auth.json"
+
+info "[INFO] Writing Codex config to $CONFIG_PATH"
+mkdir -p "$CONFIG_DIR"
+
+if [ -f "$CONFIG_PATH" ]; then
+  cp "$CONFIG_PATH" "$BACKUP_PATH"
+  info "[INFO] Existing config backed up to $BACKUP_PATH"
+fi
+
+cat > "$CONFIG_PATH" << 'CODEX_CONFIG'
+${configPrefix}
+CODEX_CONFIG
+
+if [ -f "$BACKUP_PATH" ]; then
+  awk '/^\[model_providers\.sub2api\]/{skip=1;next} /^\[/{skip=0} skip{next} /^\[/{found=1} found{print}' "$BACKUP_PATH" >> "$CONFIG_PATH"
+fi
+
+cat > "$AUTH_PATH" << 'CODEX_AUTH'
+{
+  "OPENAI_API_KEY": "${apiKey}"
+}
+CODEX_AUTH
+
+info "[OK] Setup completed successfully."
+info "[OK] Please fully restart VS Code, your Codex terminal, and Codex App."
+info "[OK] If it still does not work, run:"
+info "  cat ~/.codex/config.toml"
+info "  cat ~/.codex/auth.json"
+SETUP_SCRIPT`
+
+const buildWindowsCodexSetupScript = (configPrefix: string, apiKey: string) => `@echo off
+setlocal EnableExtensions
+echo [INFO] Writing Codex config...
+set "configDir=%USERPROFILE%\\.codex"
+if not exist "%configDir%" mkdir "%configDir%"
+if errorlevel 1 goto :error
+set "configPath=%configDir%\\config.toml"
+set "backupPath=%configDir%\\config.toml.bak"
+set "authPath=%configDir%\\auth.json"
+if exist "%configPath%" copy /y "%configPath%" "%backupPath%" >nul
+if errorlevel 1 goto :error
+
+> "%configPath%" (
+${toBatchEchoBlock(configPrefix, '  ')}
+)
+if errorlevel 1 goto :error
+
+if exist "%backupPath%" call :appendCodexBackup "%backupPath%" "%configPath%"
+if errorlevel 1 goto :error
+
+> "%authPath%" (
+${toBatchEchoBlock(`{
+  "OPENAI_API_KEY": "${apiKey}"
+}`, '  ')}
+)
+if errorlevel 1 goto :error
+
+echo [OK] Setup completed successfully.
+echo [OK] Please fully restart VS Code, your Codex terminal, and Codex App.
+echo [OK] If it still does not work, run:
+echo   type "%configPath%"
+echo   type "%authPath%"
+exit /b 0
+
+:error
+echo [ERROR] Setup failed. Please check file permissions and rerun the script. 1>&2
+if defined configPath echo [ERROR] Expected config path: "%configPath%" 1>&2
+if defined authPath echo [ERROR] Expected auth path: "%authPath%" 1>&2
+exit /b 1
+
+:appendCodexBackup
+setlocal EnableDelayedExpansion
+set "backupPath=%~1"
+set "configPath=%~2"
+set "insideTarget=0"
+set "appendLine="
+set /a lineNumber=1
+for /f "usebackq delims=" %%L in ("%backupPath%") do (
+  set "line=%%L"
+  if "!insideTarget!"=="0" (
+    if /i "!line!"=="[model_providers.sub2api]" set "insideTarget=1"
+  ) else if not defined appendLine (
+    if "!line:~0,1!"=="[" set "appendLine=!lineNumber!"
+  )
+  set /a lineNumber+=1
+)
+if not defined appendLine (
+  endlocal
+  exit /b 0
+)
+for /f %%N in ("!appendLine!") do endlocal ^& set "skipLines=%%N"
+set /a skipLines-=1
+more +%skipLines% "%~1" >> "%~2"
+exit /b 0`
+
 const props = defineProps<Props>()
 const emit = defineEmits<Emits>()
 
@@ -174,6 +479,8 @@ const { copyToClipboard: clipboardCopy } = useClipboard()
 const copiedIndex = ref<number | null>(null)
 const activeTab = ref<string>('unix')
 const activeClientTab = ref<string>('claude')
+
+const showOpenAIQuickSetup = computed(() => props.platform === 'openai' && ['codex', 'opencode', 'opencode-cli'].includes(activeClientTab.value))
 
 // Reset tabs when platform changes
 const defaultClientTab = computed(() => {
@@ -267,8 +574,10 @@ const clientTabs = computed((): TabConfig[] => {
   switch (props.platform) {
     case 'openai':
       return [
-        { id: 'codex', label: t('keys.useKeyModal.cliTabs.codexCli'), icon: TerminalIcon },
-        { id: 'opencode', label: t('keys.useKeyModal.cliTabs.opencode'), icon: TerminalIcon }
+        { id: 'codex', label: t('keys.useKeyModal.cliTabs.codexSuite'), icon: TerminalIcon },
+        { id: 'codex-websocket', label: t('keys.useKeyModal.cliTabs.codexWebsocket'), icon: TerminalIcon },
+        { id: 'opencode', label: t('keys.useKeyModal.cliTabs.opencode'), icon: TerminalIcon },
+        { id: 'opencode-cli', label: t('keys.useKeyModal.cliTabs.opencodeCli'), icon: TerminalIcon }
       ]
     case 'gemini':
       return [
@@ -289,11 +598,10 @@ const clientTabs = computed((): TabConfig[] => {
   }
 })
 
-// Shell tabs (3 types for environment variable based configs)
+// Shell tabs for environment variable based configs
 const shellTabs: TabConfig[] = [
   { id: 'unix', label: 'macOS / Linux', icon: AppleIcon },
-  { id: 'cmd', label: 'Windows CMD', icon: WindowsIcon },
-  { id: 'powershell', label: 'PowerShell', icon: WindowsIcon }
+  { id: 'cmd', label: 'Windows CMD', icon: WindowsIcon }
 ]
 
 // OpenAI tabs (2 OS types)
@@ -302,7 +610,13 @@ const openaiTabs: TabConfig[] = [
   { id: 'windows', label: 'Windows', icon: WindowsIcon }
 ]
 
-const showShellTabs = computed(() => activeClientTab.value !== 'opencode')
+const showShellTabs = computed(() => {
+  if (props.platform === 'openai') {
+    return activeClientTab.value === 'codex' || activeClientTab.value === 'codex-websocket'
+  }
+
+  return activeClientTab.value !== 'opencode'
+})
 
 const currentTabs = computed(() => {
   if (!showShellTabs.value) return []
@@ -342,7 +656,64 @@ const platformNote = computed(() => {
   }
 })
 
-const showPlatformNote = computed(() => activeClientTab.value !== 'opencode')
+const showPlatformNote = computed(() => {
+  if (showOpenAIQuickSetup.value) return false
+
+  if (props.platform === 'openai') {
+    return activeClientTab.value === 'codex-websocket'
+  }
+
+  return activeClientTab.value !== 'opencode'
+})
+
+const openAIQuickSetup = computed((): OpenAIQuickSetupConfig => {
+  const baseUrl = props.baseUrl || window.location.origin
+  const apiKey = props.apiKey
+
+  if (activeClientTab.value === 'opencode' || activeClientTab.value === 'opencode-cli') {
+    const opencodeContent = generateOpenCodeContent(baseUrl.replace(/\/+$/, '').endsWith('/v1') ? baseUrl : `${baseUrl.replace(/\/+$/, '')}/v1`, apiKey)
+    const unixScript = buildUnixOpenCodeSetupScript(opencodeContent)
+
+    const windowsScript = buildWindowsOpenCodeSetupScript(opencodeContent)
+
+    return {
+      unixPath: t('keys.useKeyModal.openai.quickSetup.unixPath'),
+      windowsPath: 'setup-opencode-sub2api.bat',
+      unixScript,
+      windowsFilename: 'setup-opencode-sub2api.bat',
+      windowsScript
+    }
+  }
+
+  const configPrefix = buildCodexSub2ApiConfigPrefix(CODEX_SUB2API_BASE_URL)
+  const unixScript = buildUnixCodexSetupScript(configPrefix, apiKey)
+
+  const windowsScript = buildWindowsCodexSetupScript(configPrefix, apiKey)
+
+  return {
+    unixPath: t('keys.useKeyModal.openai.quickSetup.unixPath'),
+    windowsPath: 'setup-codex-sub2api.bat',
+    unixScript,
+    windowsFilename: 'setup-codex-sub2api.bat',
+    windowsScript
+  }
+})
+
+const quickSetupDisplay = computed(() => {
+  if (activeTab.value === 'windows') {
+    return {
+      label: t('keys.useKeyModal.openai.quickSetup.windowsLabel'),
+      path: openAIQuickSetup.value.windowsPath,
+      script: openAIQuickSetup.value.windowsScript
+    }
+  }
+
+  return {
+    label: t('keys.useKeyModal.openai.quickSetup.unixLabel'),
+    path: openAIQuickSetup.value.unixPath,
+    script: openAIQuickSetup.value.unixScript
+  }
+})
 
 const escapeHtml = (value: string) => value
   .replace(/&/g, '&amp;')
@@ -399,8 +770,15 @@ const currentFiles = computed((): FileConfig[] => {
     }
   }
 
+  if (activeClientTab.value === 'opencode-cli') {
+    return [generateOpenCodeConfig('openai', apiBase, apiKey, 'opencode.json')]
+  }
+
   switch (props.platform) {
     case 'openai':
+      if (activeClientTab.value === 'codex-websocket') {
+        return generateOpenAIWebSocketFiles(baseUrl, apiKey)
+      }
       return generateOpenAIFiles(baseUrl, apiKey)
     case 'gemini':
       return [generateGeminiCliContent(baseUrl, apiKey)]
@@ -428,11 +806,6 @@ export ANTHROPIC_AUTH_TOKEN="${apiKey}"`
       path = 'Command Prompt'
       content = `set ANTHROPIC_BASE_URL=${baseUrl}
 set ANTHROPIC_AUTH_TOKEN=${apiKey}`
-      break
-    case 'powershell':
-      path = 'PowerShell'
-      content = `$env:ANTHROPIC_BASE_URL="${baseUrl}"
-$env:ANTHROPIC_AUTH_TOKEN="${apiKey}"`
       break
     default:
       path = 'Terminal'
@@ -469,15 +842,6 @@ ${keyword('set')} ${variable('GEMINI_API_KEY')}${operator('=')}${string(apiKey)}
 ${keyword('set')} ${variable('GEMINI_MODEL')}${operator('=')}${string(model)}
 ${comment(`REM ${modelComment}`)}`
       break
-    case 'powershell':
-      path = 'PowerShell'
-      content = `$env:GOOGLE_GEMINI_BASE_URL="${baseUrl}"
-$env:GEMINI_API_KEY="${apiKey}"
-$env:GEMINI_MODEL="${model}"  # ${modelComment}`
-      highlighted = `${keyword('$env:')}${variable('GOOGLE_GEMINI_BASE_URL')}${operator('=')}${string(`"${baseUrl}"`)}
-${keyword('$env:')}${variable('GEMINI_API_KEY')}${operator('=')}${string(`"${apiKey}"`)}
-${keyword('$env:')}${variable('GEMINI_MODEL')}${operator('=')}${string(`"${model}"`)}  ${comment(`# ${modelComment}`)}`
-      break
     default:
       path = 'Terminal'
       content = ''
@@ -487,24 +851,11 @@ ${keyword('$env:')}${variable('GEMINI_MODEL')}${operator('=')}${string(`"${model
   return { path, content, highlighted }
 }
 
-function generateOpenAIFiles(baseUrl: string, apiKey: string): FileConfig[] {
+function generateOpenAIFiles(_baseUrl: string, apiKey: string): FileConfig[] {
   const isWindows = activeTab.value === 'windows'
   const configDir = isWindows ? '%userprofile%\\.codex' : '~/.codex'
 
-  // config.toml content
-  const configContent = `model_provider = "sub2api"
-model = "gpt-5.3-codex"
-model_reasoning_effort = "high"
-network_access = "enabled"
-disable_response_storage = true
-windows_wsl_setup_acknowledged = true
-model_verbosity = "high"
-
-[model_providers.sub2api]
-name = "sub2api"
-base_url = "${baseUrl}"
-wire_api = "responses"
-requires_openai_auth = true`
+  const configContent = buildCodexSub2ApiConfigPrefix(CODEX_SUB2API_BASE_URL)
 
   // auth.json content
   const authContent = `{
@@ -524,7 +875,92 @@ requires_openai_auth = true`
   ]
 }
 
+function generateOpenAIWebSocketFiles(baseUrl: string, apiKey: string): FileConfig[] {
+  const isWindows = activeTab.value === 'windows'
+  const configDir = isWindows ? '%userprofile%\\.codex' : '~/.codex'
+
+  const configContent = `model_provider = "OpenAI"
+model = "gpt-5.4"
+review_model = "gpt-5.4"
+model_reasoning_effort = "medium"
+disable_response_storage = true
+network_access = "enabled"
+windows_wsl_setup_acknowledged = true
+model_context_window = 1000000
+model_auto_compact_token_limit = 900000
+
+[model_providers.OpenAI]
+name = "OpenAI"
+base_url = "${baseUrl}"
+wire_api = "responses"
+supports_websockets = true
+requires_openai_auth = true
+
+[features]
+responses_websockets_v2 = true`
+
+  const authContent = `{
+  "OPENAI_API_KEY": "${apiKey}"
+}`
+
+  return [
+    {
+      path: `${configDir}/config.toml`,
+      content: configContent,
+      hint: t('keys.useKeyModal.openai.configTomlHint')
+    },
+    {
+      path: `${configDir}/auth.json`,
+      content: authContent
+    }
+  ]
+}
+
+function generateOpenCodeContent(baseUrl: string, apiKey: string): string {
+  return JSON.stringify(
+    {
+      provider: {
+        openai: {
+          options: {
+            baseURL: baseUrl,
+            apiKey
+          },
+          models: {
+            'gpt-5.4@opencode-low': {},
+            'gpt-5.4@opencode-medium': {},
+            'gpt-5.4@opencode-high': {},
+            'gpt-5.4@opencode-xhigh': {}
+          }
+        }
+      },
+      agent: {
+        build: {
+          options: {
+            store: false
+          }
+        },
+        plan: {
+          options: {
+            store: false
+          }
+        }
+      },
+      $schema: 'https://opencode.ai/config.json'
+    },
+    null,
+    2
+  )
+}
+
 function generateOpenCodeConfig(platform: string, baseUrl: string, apiKey: string, pathLabel?: string): FileConfig {
+  if (platform === 'openai') {
+    return {
+      path: pathLabel ?? 'opencode.json',
+      content: generateOpenCodeContent(baseUrl, apiKey),
+      hint: t('keys.useKeyModal.opencode.hint')
+    }
+  }
+
   const provider: Record<string, any> = {
     [platform]: {
       options: {
@@ -977,5 +1413,17 @@ const copyContent = async (content: string, index: number) => {
       copiedIndex.value = null
     }, 2000)
   }
+}
+
+const downloadWindowsSetupScript = () => {
+  const blob = new Blob([openAIQuickSetup.value.windowsScript], { type: 'text/plain;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = openAIQuickSetup.value.windowsFilename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
 }
 </script>

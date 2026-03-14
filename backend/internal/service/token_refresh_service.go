@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math/rand"
 	"strings"
 	"sync"
 	"time"
@@ -155,6 +156,20 @@ func (s *TokenRefreshService) processRefresh() {
 
 			needsRefresh++
 
+			// 在连续刷新之间加随机延迟（3-8秒），避免同一代理 IP 被上游限流
+			if needsRefresh > 1 {
+				jitter := time.Duration(3000+rand.Intn(5000)) * time.Millisecond
+				slog.Debug("token_refresh.stagger_delay",
+					"account_id", account.ID,
+					"delay_ms", jitter.Milliseconds(),
+				)
+				select {
+				case <-time.After(jitter):
+				case <-s.stopCh:
+					return
+				}
+			}
+
 			// 执行刷新
 			if err := s.refreshWithRetry(ctx, account, refresher); err != nil {
 				slog.Warn("token_refresh.account_refresh_failed",
@@ -293,6 +308,13 @@ func (s *TokenRefreshService) refreshWithRetry(ctx context.Context, account *Acc
 			"max_retries", s.cfg.MaxRetries,
 			"error", lastErr,
 		)
+	} else if account.Type == AccountTypeOAuth && isOAuthWarningOnlyRefreshError(lastErr) {
+		slog.Warn("token_refresh.oauth_401_warning",
+			"account_id", account.ID,
+			"platform", account.Platform,
+			"max_retries", s.cfg.MaxRetries,
+			"error", lastErr,
+		)
 	} else {
 		errorMsg := fmt.Sprintf("Token refresh failed after %d retries: %v", s.cfg.MaxRetries, lastErr)
 		if err := s.accountRepo.SetError(ctx, account.ID, errorMsg); err != nil {
@@ -323,6 +345,30 @@ func isNonRetryableRefreshError(err error) bool {
 	}
 	for _, needle := range nonRetryable {
 		if strings.Contains(msg, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func isOAuthWarningOnlyRefreshError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.TrimSpace(err.Error())
+	if isHardDisabledOAuthAuthMessage(msg) {
+		return false
+	}
+	lowerMsg := strings.ToLower(msg)
+	warningMarkers := []string{
+		"401",
+		"unauthorized",
+		"unauthenticated",
+		"invalid bearer token",
+		"invalidated oauth token",
+	}
+	for _, marker := range warningMarkers {
+		if strings.Contains(lowerMsg, marker) {
 			return true
 		}
 	}

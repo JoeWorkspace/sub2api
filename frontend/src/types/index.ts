@@ -82,6 +82,7 @@ export interface PublicSettings {
   turnstile_site_key: string
   site_name: string
   site_logo: string
+  guide_group_image: string
   site_subtitle: string
   api_base_url: string
   contact_info: string
@@ -210,6 +211,121 @@ export interface AnnouncementUserReadStatus {
   balance: number
   eligible: boolean
   read_at?: string
+}
+
+// ==================== Support Ticket Types ====================
+
+export type SupportTicketStatus = 'open' | 'in_progress' | 'review_pending' | 'rewarded' | 'resolved' | 'closed'
+
+export type SupportTicketVisibility = 'public' | 'hidden'
+
+export type SupportTicketCategory = 'account' | 'node' | 'billing' | 'feature' | 'bounty' | 'other'
+
+export interface PublicSupportTicket {
+  id: number
+  title: string
+  category: SupportTicketCategory
+  content: string
+  status: SupportTicketStatus
+  reporter_name: string
+  reporter_email: string
+  reporter_user_id?: number
+  public_reply: string
+  created_at: string
+  updated_at: string
+}
+
+export interface AdminSupportTicket extends PublicSupportTicket {
+  visibility: SupportTicketVisibility
+  reporter_name: string
+  reporter_email: string
+  reporter_user_id?: number
+  updated_by?: number
+}
+
+export interface SupportTicketUpdate {
+  id: number
+  ticket_id: number
+  kind: 'created' | 'status' | 'note' | 'reward'
+  visibility: 'public' | 'hidden'
+  content: string
+  status_from?: SupportTicketStatus
+  status_to?: SupportTicketStatus
+  created_by?: number
+  created_at: string
+}
+
+export interface SupportTicketRewardIssue {
+  id: number
+  ticket_id: number
+  redeem_code_id: number
+  group_id: number
+  validity_days: number
+  issued_by: number
+  recipient_user_id?: number
+  recipient_email: string
+  note: string
+  created_at: string
+}
+
+export interface CreateSupportTicketRequest {
+  title: string
+  category: SupportTicketCategory
+  content: string
+  reporter_name: string
+  reporter_email: string
+}
+
+export interface UpdateSupportTicketRequest {
+  title?: string
+  category?: SupportTicketCategory
+  content?: string
+  status?: SupportTicketStatus
+  visibility?: SupportTicketVisibility
+  reporter_name?: string
+  reporter_email?: string
+  public_reply?: string
+}
+
+export interface AddSupportTicketUpdateRequest {
+  content: string
+  visibility?: 'public' | 'hidden'
+}
+
+export interface GenerateSupportTicketRewardRequest {
+  group_id: number
+  validity_days?: number
+  note?: string
+}
+
+export type SupportTicketCommentSolutionStatus = 'none' | 'pending_review' | 'approved' | 'rejected'
+
+export interface SupportTicketComment {
+  id: number
+  ticket_id: number
+  author_user_id: number
+  author_name: string
+  author_email: string
+  content: string
+  solution_status: SupportTicketCommentSolutionStatus
+  marked_by_user_id?: number
+  marked_at?: string
+  reviewed_by?: number
+  reviewed_at?: string
+  review_note: string
+  created_at: string
+  updated_at: string
+}
+
+export interface CreateSupportTicketCommentRequest {
+  content: string
+}
+
+export interface ReviewSupportTicketSolutionRequest {
+  approved: boolean
+  group_id?: number
+  validity_days?: number
+  review_note?: string
 }
 
 // ==================== Proxy Node Types ====================

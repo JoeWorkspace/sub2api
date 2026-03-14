@@ -78,8 +78,8 @@ func ProvideAccountExpiryService(accountRepo AccountRepository) *AccountExpirySe
 }
 
 // ProvideSubscriptionExpiryService creates and starts SubscriptionExpiryService.
-func ProvideSubscriptionExpiryService(userSubRepo UserSubscriptionRepository) *SubscriptionExpiryService {
-	svc := NewSubscriptionExpiryService(userSubRepo, time.Minute)
+func ProvideSubscriptionExpiryService(userSubRepo UserSubscriptionRepository, settingService *SettingService) *SubscriptionExpiryService {
+	svc := NewSubscriptionExpiryService(userSubRepo, settingService, time.Minute)
 	svc.Start()
 	return svc
 }
@@ -302,6 +302,7 @@ var ProviderSet = wire.NewSet(
 	NewBillingService,
 	NewBillingCacheService,
 	NewAnnouncementService,
+	NewSupportTicketService,
 	NewAdminService,
 	NewGatewayService,
 	ProvideSoraMediaStorage,
@@ -360,4 +361,5 @@ var ProviderSet = wire.NewSet(
 	ProvideIdempotencyCoordinator,
 	ProvideSystemOperationLockService,
 	ProvideIdempotencyCleanupService,
+	NewGoofishService,
 )

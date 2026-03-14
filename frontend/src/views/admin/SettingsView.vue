@@ -8,6 +8,53 @@
 
       <!-- Settings Form -->
       <form v-else @submit.prevent="saveSettings" class="space-y-6">
+        <!-- Maintenance Mode -->
+        <div class="card">
+          <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
+            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+              {{ t('admin.settings.maintenance.title') }}
+            </h2>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              {{ t('admin.settings.maintenance.description') }}
+            </p>
+          </div>
+          <div class="space-y-5 p-6">
+            <div class="flex items-center justify-between">
+              <div>
+                <label class="font-medium text-gray-900 dark:text-white">{{
+                  t('admin.settings.maintenance.enabled')
+                }}</label>
+                <p class="text-sm text-gray-500 dark:text-gray-400">
+                  {{ t('admin.settings.maintenance.enabledHint') }}
+                </p>
+              </div>
+              <Toggle v-model="form.maintenance_mode_enabled" />
+            </div>
+
+            <div
+              v-if="form.maintenance_mode_enabled && maintenanceStartedAtLabel"
+              class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300"
+            >
+              {{ t('admin.settings.maintenance.startedAt', { time: maintenanceStartedAtLabel }) }}
+            </div>
+
+            <div class="border-t border-gray-100 pt-4 dark:border-dark-700">
+              <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t('admin.settings.maintenance.message') }}
+              </label>
+              <textarea
+                v-model="form.maintenance_mode_message"
+                rows="3"
+                class="input"
+                :placeholder="t('admin.settings.maintenance.messagePlaceholder')"
+              />
+              <p class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.settings.maintenance.messageHint') }}
+              </p>
+            </div>
+          </div>
+        </div>
+
         <!-- Admin API Key Settings -->
         <div class="card">
           <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
@@ -771,6 +818,71 @@
               </div>
             </div>
 
+            <!-- Guide Group Image Upload -->
+            <div>
+              <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t('admin.settings.site.guideGroupImage') }}
+              </label>
+              <div class="flex items-start gap-6">
+                <div class="flex-shrink-0">
+                  <div
+                    class="flex h-40 w-40 items-center justify-center overflow-hidden rounded-xl border-2 border-dashed border-gray-300 bg-gray-50 dark:border-dark-600 dark:bg-dark-800"
+                    :class="{ 'border-solid': form.guide_group_image }"
+                  >
+                    <img
+                      v-if="form.guide_group_image"
+                      :src="form.guide_group_image"
+                      alt="Guide Group QR"
+                      class="h-full w-full object-contain"
+                    />
+                    <svg
+                      v-else
+                      class="h-8 w-8 text-gray-400 dark:text-dark-500"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                    >
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        stroke-width="1.5"
+                        d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
+                      />
+                    </svg>
+                  </div>
+                </div>
+                <div class="flex-1 space-y-3">
+                  <div class="flex items-center gap-3">
+                    <label class="btn btn-secondary btn-sm cursor-pointer">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        class="hidden"
+                        @change="handleGuideGroupImageUpload"
+                      />
+                      <Icon name="upload" size="sm" class="mr-1.5" :stroke-width="2" />
+                      {{ t('admin.settings.site.uploadImage') }}
+                    </label>
+                    <button
+                      v-if="form.guide_group_image"
+                      type="button"
+                      @click="form.guide_group_image = ''"
+                      class="btn btn-secondary btn-sm text-red-600 hover:text-red-700 dark:text-red-400"
+                    >
+                      <Icon name="trash" size="sm" class="mr-1.5" :stroke-width="2" />
+                      {{ t('admin.settings.site.remove') }}
+                    </button>
+                  </div>
+                  <p class="text-xs text-gray-500 dark:text-gray-400">
+                    {{ t('admin.settings.site.guideGroupImageHint') }}
+                  </p>
+                  <p v-if="guideGroupImageError" class="text-xs text-red-500">
+                    {{ guideGroupImageError }}
+                  </p>
+                </div>
+              </div>
+            </div>
+
             <!-- Home Content -->
             <div>
               <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -1100,6 +1212,7 @@ const testingSmtp = ref(false)
 const sendingTestEmail = ref(false)
 const testEmailAddress = ref('')
 const logoError = ref('')
+const guideGroupImageError = ref('')
 
 // Admin API Key 状态
 const adminApiKeyLoading = ref(true)
@@ -1137,6 +1250,7 @@ const form = reactive<SettingsForm>({
   default_concurrency: 1,
   site_name: 'Sub2API',
   site_logo: '',
+  guide_group_image: '',
   site_subtitle: 'Subscription to API Conversion Platform',
   api_base_url: '',
   contact_info: '',
@@ -1145,6 +1259,9 @@ const form = reactive<SettingsForm>({
   hide_ccs_import_button: false,
   purchase_subscription_enabled: false,
   purchase_subscription_url: '',
+  maintenance_mode_enabled: false,
+  maintenance_mode_message: '',
+  maintenance_mode_started_at: 0,
   smtp_host: '',
   smtp_port: 587,
   smtp_username: '',
@@ -1178,6 +1295,11 @@ const form = reactive<SettingsForm>({
   ops_realtime_monitoring_enabled: true,
   ops_query_mode_default: 'auto',
   ops_metrics_interval_seconds: 60
+})
+
+const maintenanceStartedAtLabel = computed(() => {
+  if (!form.maintenance_mode_started_at) return ''
+  return new Date(form.maintenance_mode_started_at * 1000).toLocaleString()
 })
 
 // LinuxDo OAuth redirect URL suggestion
@@ -1234,6 +1356,40 @@ function handleLogoUpload(event: Event) {
   input.value = ''
 }
 
+function handleGuideGroupImageUpload(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  guideGroupImageError.value = ''
+
+  if (!file) return
+
+  const maxSize = 300 * 1024
+  if (file.size > maxSize) {
+    guideGroupImageError.value = t('admin.settings.site.logoSizeError', {
+      size: (file.size / 1024).toFixed(1)
+    })
+    input.value = ''
+    return
+  }
+
+  if (!file.type.startsWith('image/')) {
+    guideGroupImageError.value = t('admin.settings.site.logoTypeError')
+    input.value = ''
+    return
+  }
+
+  const reader = new FileReader()
+  reader.onload = (e) => {
+    form.guide_group_image = e.target?.result as string
+  }
+  reader.onerror = () => {
+    guideGroupImageError.value = t('admin.settings.site.logoReadError')
+  }
+  reader.readAsDataURL(file)
+
+  input.value = ''
+}
+
 async function loadSettings() {
   loading.value = true
   try {
@@ -1265,6 +1421,7 @@ async function saveSettings() {
       default_concurrency: form.default_concurrency,
       site_name: form.site_name,
       site_logo: form.site_logo,
+      guide_group_image: form.guide_group_image,
       site_subtitle: form.site_subtitle,
       api_base_url: form.api_base_url,
       contact_info: form.contact_info,
@@ -1273,6 +1430,8 @@ async function saveSettings() {
       hide_ccs_import_button: form.hide_ccs_import_button,
       purchase_subscription_enabled: form.purchase_subscription_enabled,
       purchase_subscription_url: form.purchase_subscription_url,
+      maintenance_mode_enabled: form.maintenance_mode_enabled,
+      maintenance_mode_message: form.maintenance_mode_message,
       smtp_host: form.smtp_host,
       smtp_port: form.smtp_port,
       smtp_username: form.smtp_username,

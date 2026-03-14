@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -68,6 +69,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeyTurnstileSiteKey,
 		SettingKeySiteName,
 		SettingKeySiteLogo,
+		SettingKeyGuideGroupImage,
 		SettingKeySiteSubtitle,
 		SettingKeyAPIBaseURL,
 		SettingKeyContactInfo,
@@ -76,6 +78,8 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeyHideCcsImportButton,
 		SettingKeyPurchaseSubscriptionEnabled,
 		SettingKeyPurchaseSubscriptionURL,
+		SettingKeyMaintenanceModeEnabled,
+		SettingKeyMaintenanceModeMessage,
 		SettingKeyLinuxDoConnectEnabled,
 	}
 
@@ -106,6 +110,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		TurnstileSiteKey:            settings[SettingKeyTurnstileSiteKey],
 		SiteName:                    s.getStringOrDefault(settings, SettingKeySiteName, "Sub2API"),
 		SiteLogo:                    settings[SettingKeySiteLogo],
+		GuideGroupImage:             settings[SettingKeyGuideGroupImage],
 		SiteSubtitle:                s.getStringOrDefault(settings, SettingKeySiteSubtitle, "Subscription to API Conversion Platform"),
 		APIBaseURL:                  settings[SettingKeyAPIBaseURL],
 		ContactInfo:                 settings[SettingKeyContactInfo],
@@ -114,6 +119,8 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		HideCcsImportButton:         settings[SettingKeyHideCcsImportButton] == "true",
 		PurchaseSubscriptionEnabled: settings[SettingKeyPurchaseSubscriptionEnabled] == "true",
 		PurchaseSubscriptionURL:     strings.TrimSpace(settings[SettingKeyPurchaseSubscriptionURL]),
+		MaintenanceModeEnabled:      settings[SettingKeyMaintenanceModeEnabled] == "true",
+		MaintenanceModeMessage:      strings.TrimSpace(settings[SettingKeyMaintenanceModeMessage]),
 		LinuxDoOAuthEnabled:         linuxDoEnabled,
 	}, nil
 }
@@ -149,6 +156,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		TurnstileSiteKey            string `json:"turnstile_site_key,omitempty"`
 		SiteName                    string `json:"site_name"`
 		SiteLogo                    string `json:"site_logo,omitempty"`
+		GuideGroupImage             string `json:"guide_group_image,omitempty"`
 		SiteSubtitle                string `json:"site_subtitle,omitempty"`
 		APIBaseURL                  string `json:"api_base_url,omitempty"`
 		ContactInfo                 string `json:"contact_info,omitempty"`
@@ -157,6 +165,8 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		HideCcsImportButton         bool   `json:"hide_ccs_import_button"`
 		PurchaseSubscriptionEnabled bool   `json:"purchase_subscription_enabled"`
 		PurchaseSubscriptionURL     string `json:"purchase_subscription_url,omitempty"`
+		MaintenanceModeEnabled      bool   `json:"maintenance_mode_enabled"`
+		MaintenanceModeMessage      string `json:"maintenance_mode_message,omitempty"`
 		LinuxDoOAuthEnabled         bool   `json:"linuxdo_oauth_enabled"`
 		Version                     string `json:"version,omitempty"`
 	}{
@@ -170,6 +180,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		TurnstileSiteKey:            settings.TurnstileSiteKey,
 		SiteName:                    settings.SiteName,
 		SiteLogo:                    settings.SiteLogo,
+		GuideGroupImage:             settings.GuideGroupImage,
 		SiteSubtitle:                settings.SiteSubtitle,
 		APIBaseURL:                  settings.APIBaseURL,
 		ContactInfo:                 settings.ContactInfo,
@@ -178,6 +189,8 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		HideCcsImportButton:         settings.HideCcsImportButton,
 		PurchaseSubscriptionEnabled: settings.PurchaseSubscriptionEnabled,
 		PurchaseSubscriptionURL:     settings.PurchaseSubscriptionURL,
+		MaintenanceModeEnabled:      settings.MaintenanceModeEnabled,
+		MaintenanceModeMessage:      settings.MaintenanceModeMessage,
 		LinuxDoOAuthEnabled:         settings.LinuxDoOAuthEnabled,
 		Version:                     s.version,
 	}, nil
@@ -224,6 +237,7 @@ func (s *SettingService) UpdateSettings(ctx context.Context, settings *SystemSet
 	// OEM设置
 	updates[SettingKeySiteName] = settings.SiteName
 	updates[SettingKeySiteLogo] = settings.SiteLogo
+	updates[SettingKeyGuideGroupImage] = settings.GuideGroupImage
 	updates[SettingKeySiteSubtitle] = settings.SiteSubtitle
 	updates[SettingKeyAPIBaseURL] = settings.APIBaseURL
 	updates[SettingKeyContactInfo] = settings.ContactInfo
@@ -232,6 +246,19 @@ func (s *SettingService) UpdateSettings(ctx context.Context, settings *SystemSet
 	updates[SettingKeyHideCcsImportButton] = strconv.FormatBool(settings.HideCcsImportButton)
 	updates[SettingKeyPurchaseSubscriptionEnabled] = strconv.FormatBool(settings.PurchaseSubscriptionEnabled)
 	updates[SettingKeyPurchaseSubscriptionURL] = strings.TrimSpace(settings.PurchaseSubscriptionURL)
+	updates[SettingKeyMaintenanceModeEnabled] = strconv.FormatBool(settings.MaintenanceModeEnabled)
+	updates[SettingKeyMaintenanceModeMessage] = strings.TrimSpace(settings.MaintenanceModeMessage)
+
+	previousMaintenanceEnabled := false
+	if value, err := s.settingRepo.GetValue(ctx, SettingKeyMaintenanceModeEnabled); err == nil {
+		previousMaintenanceEnabled = value == "true"
+	}
+	switch {
+	case settings.MaintenanceModeEnabled && !previousMaintenanceEnabled:
+		updates[SettingKeyMaintenanceModeStartedAt] = strconv.FormatInt(time.Now().Unix(), 10)
+	case !settings.MaintenanceModeEnabled:
+		updates[SettingKeyMaintenanceModeStartedAt] = ""
+	}
 
 	// 默认配置
 	updates[SettingKeyDefaultConcurrency] = strconv.Itoa(settings.DefaultConcurrency)
@@ -381,8 +408,12 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyPromoCodeEnabled:            "true", // 默认启用优惠码功能
 		SettingKeySiteName:                    "Sub2API",
 		SettingKeySiteLogo:                    "",
+		SettingKeyGuideGroupImage:             "",
 		SettingKeyPurchaseSubscriptionEnabled: "false",
 		SettingKeyPurchaseSubscriptionURL:     "",
+		SettingKeyMaintenanceModeEnabled:      "false",
+		SettingKeyMaintenanceModeMessage:      "",
+		SettingKeyMaintenanceModeStartedAt:    "",
 		SettingKeyDefaultConcurrency:          strconv.Itoa(s.cfg.Default.UserConcurrency),
 		SettingKeyDefaultBalance:              strconv.FormatFloat(s.cfg.Default.UserBalance, 'f', 8, 64),
 		SettingKeySMTPPort:                    "587",
@@ -428,6 +459,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		TurnstileSecretKeyConfigured: settings[SettingKeyTurnstileSecretKey] != "",
 		SiteName:                     s.getStringOrDefault(settings, SettingKeySiteName, "Sub2API"),
 		SiteLogo:                     settings[SettingKeySiteLogo],
+		GuideGroupImage:              settings[SettingKeyGuideGroupImage],
 		SiteSubtitle:                 s.getStringOrDefault(settings, SettingKeySiteSubtitle, "Subscription to API Conversion Platform"),
 		APIBaseURL:                   settings[SettingKeyAPIBaseURL],
 		ContactInfo:                  settings[SettingKeyContactInfo],
@@ -436,6 +468,12 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		HideCcsImportButton:          settings[SettingKeyHideCcsImportButton] == "true",
 		PurchaseSubscriptionEnabled:  settings[SettingKeyPurchaseSubscriptionEnabled] == "true",
 		PurchaseSubscriptionURL:      strings.TrimSpace(settings[SettingKeyPurchaseSubscriptionURL]),
+		MaintenanceModeEnabled:       settings[SettingKeyMaintenanceModeEnabled] == "true",
+		MaintenanceModeMessage:       strings.TrimSpace(settings[SettingKeyMaintenanceModeMessage]),
+	}
+
+	if startedAt, err := strconv.ParseInt(strings.TrimSpace(settings[SettingKeyMaintenanceModeStartedAt]), 10, 64); err == nil && startedAt > 0 {
+		result.MaintenanceModeStartedAt = startedAt
 	}
 
 	// 解析整数类型
@@ -544,6 +582,40 @@ func (s *SettingService) getStringOrDefault(settings map[string]string, key, def
 		return value
 	}
 	return defaultValue
+}
+
+type MaintenanceModeState struct {
+	Enabled   bool
+	Message   string
+	StartedAt int64
+}
+
+func (s *SettingService) GetMaintenanceState(ctx context.Context) (*MaintenanceModeState, error) {
+	values, err := s.settingRepo.GetMultiple(ctx, []string{
+		SettingKeyMaintenanceModeEnabled,
+		SettingKeyMaintenanceModeMessage,
+		SettingKeyMaintenanceModeStartedAt,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("get maintenance settings: %w", err)
+	}
+
+	state := &MaintenanceModeState{
+		Enabled: values[SettingKeyMaintenanceModeEnabled] == "true",
+		Message: strings.TrimSpace(values[SettingKeyMaintenanceModeMessage]),
+	}
+	if startedAt, err := strconv.ParseInt(strings.TrimSpace(values[SettingKeyMaintenanceModeStartedAt]), 10, 64); err == nil && startedAt > 0 {
+		state.StartedAt = startedAt
+	}
+	return state, nil
+}
+
+func (s *SettingService) IsMaintenanceModeEnabled(ctx context.Context) bool {
+	state, err := s.GetMaintenanceState(ctx)
+	if err != nil {
+		return false
+	}
+	return state.Enabled
 }
 
 // IsTurnstileEnabled 检查是否启用 Turnstile 验证

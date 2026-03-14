@@ -23,6 +23,7 @@ export interface SystemSettings {
   // OEM settings
   site_name: string
   site_logo: string
+  guide_group_image: string
   site_subtitle: string
   api_base_url: string
   contact_info: string
@@ -31,6 +32,9 @@ export interface SystemSettings {
   hide_ccs_import_button: boolean
   purchase_subscription_enabled: boolean
   purchase_subscription_url: string
+  maintenance_mode_enabled: boolean
+  maintenance_mode_message: string
+  maintenance_mode_started_at: number
   // SMTP settings
   smtp_host: string
   smtp_port: number
@@ -79,6 +83,7 @@ export interface UpdateSettingsRequest {
   default_concurrency?: number
   site_name?: string
   site_logo?: string
+  guide_group_image?: string
   site_subtitle?: string
   api_base_url?: string
   contact_info?: string
@@ -87,6 +92,8 @@ export interface UpdateSettingsRequest {
   hide_ccs_import_button?: boolean
   purchase_subscription_enabled?: boolean
   purchase_subscription_url?: string
+  maintenance_mode_enabled?: boolean
+  maintenance_mode_message?: string
   smtp_host?: string
   smtp_port?: number
   smtp_username?: string

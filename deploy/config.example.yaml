@@ -909,3 +909,145 @@ update:
   # Leave empty for direct connection (recommended for overseas servers)
   # 留空表示直连（适用于海外服务器）
   proxy_url: ""
+
+# =============================================================================
+# 闲管家虚拟货源对接配置
+# =============================================================================
+# 用于闲鱼平台自动发货，闲管家作为中间件检测买家付款后调用本接口生成API Key
+# 文档: https://apifox.com/apidoc/shared/cf4d53fd-8bb2-41c5-8da3-371ba9a38956
+#
+# 配置流程:
+# 1. 闲管家后台创建"自研系统"模式虚拟货源应用, 获取 AppKey/AppSecret
+# 2. 填写 mch_id/mch_secret (你定义的商户凭证, 填入闲管家"货源授权信息")
+# 3. 填写 app_id/app_secret (闲管家分配的应用凭证)
+# 4. 在闲管家设置商品规格后, 获取每个规格的"管家规格ID"填入 product_sku
+# 5. 闲管家"接口网关"填写: https://你的域名
+# 6. 在闲管家添加服务器公网IP到白名单
+goofish:
+  enabled: false
+  mch_id: ""           # 货源方商户ID (填入闲管家"货源授权信息")
+  mch_secret: ""       # 货源方商户密钥
+  app_id: ""           # 闲管家应用AppKey
+  app_secret: ""       # 闲管家应用AppSecret
+  default_user_id: 1   # 生成的API Key归属的用户ID
+  key_name_prefix: "闲鱼"  # Key名称前缀
+  # SKU规格配置 (product_sku 从闲管家后台获取)
+  # quota: 总额度(USD), 余额型直接设置
+  # daily_quota: 每日额度(USD), 订阅型自动算总量 = daily_quota × expiry_days
+  # expiry_days: 过期天数, 0=永不过期
+  skus:
+    # ===== 高额度订阅 (每日配额型) =====
+    - product_sku: 6039215432087
+      name: "天卡100刀/天"
+      daily_quota: 100.0
+      expiry_days: 1
+    - product_sku: 6039215432088
+      name: "月卡100刀/天"
+      daily_quota: 100.0
+      expiry_days: 30
+    - product_sku: 6039215432089
+      name: "月卡150刀/天"
+      daily_quota: 150.0
+      expiry_days: 30
+    - product_sku: 6039215432090
+      name: "月卡200刀/天"
+      daily_quota: 200.0
+      expiry_days: 30
+    # ===== Codex 5.4 余额型 =====
+    # 1天
+    - product_sku: 6040016853272
+      name: "1天30刀"
+      quota: 30.0
+      expiry_days: 1
+    - product_sku: 6040016853276
+      name: "1天60刀"
+      quota: 60.0
+      expiry_days: 1
+    - product_sku: 6040016853280
+      name: "1天100刀"
+      quota: 100.0
+      expiry_days: 1
+    - product_sku: 6040016853284
+      name: "1天200刀"
+      quota: 200.0
+      expiry_days: 1
+    - product_sku: 6040016853288
+      name: "1天1000刀"
+      quota: 1000.0
+      expiry_days: 1
+    # 7天
+    - product_sku: 6040016853269
+      name: "7天30刀"
+      quota: 30.0
+      expiry_days: 7
+    - product_sku: 6040016853273
+      name: "7天60刀"
+      quota: 60.0
+      expiry_days: 7
+    - product_sku: 6040016853277
+      name: "7天100刀"
+      quota: 100.0
+      expiry_days: 7
+    - product_sku: 6040016853281
+      name: "7天200刀"
+      quota: 200.0
+      expiry_days: 7
+    - product_sku: 6040016853285
+      name: "7天1000刀"
+      quota: 1000.0
+      expiry_days: 7
+    # 30天
+    - product_sku: 6040016853270
+      name: "30天30刀"
+      quota: 30.0
+      expiry_days: 30
+    - product_sku: 6040016853274
+      name: "30天60刀"
+      quota: 60.0
+      expiry_days: 30
+    - product_sku: 6040016853278
+      name: "30天100刀"
+      quota: 100.0
+      expiry_days: 30
+    - product_sku: 6040016853282
+      name: "30天200刀"
+      quota: 200.0
+      expiry_days: 30
+    - product_sku: 6040016853286
+      name: "30天1000刀"
+      quota: 1000.0
+      expiry_days: 30
+    # 永久(按量计费)
+    - product_sku: 6040016853271
+      name: "永久30刀"
+      quota: 30.0
+      expiry_days: 0
+    - product_sku: 6040016853275
+      name: "永久60刀"
+      quota: 60.0
+      expiry_days: 0
+    - product_sku: 6040016853279
+      name: "永久100刀"
+      quota: 100.0
+      expiry_days: 0
+    - product_sku: 6040016853283
+      name: "永久200刀"
+      quota: 200.0
+      expiry_days: 0
+    - product_sku: 6040016853287
+      name: "永久1000刀"
+      quota: 1000.0
+      expiry_days: 0
+    # ===== 标准订阅 (每天90刀) =====
+    - product_sku: 6204518875517
+      name: "日卡90刀/天"
+      daily_quota: 90.0
+      expiry_days: 1
+    - product_sku: 6204518875518
+      name: "周卡90刀/天"
+      daily_quota: 90.0
+      expiry_days: 7
+    - product_sku: 6204518875519
+      name: "月卡90刀/天"
+      daily_quota: 90.0
+      expiry_days: 30

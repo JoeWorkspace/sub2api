@@ -152,15 +152,20 @@
 
     <!-- Footer -->
     <template #footer>
-      <p class="text-gray-500 dark:text-dark-400">
-        {{ t('auth.dontHaveAccount') }}
-        <router-link
-          to="/register"
-          class="font-medium text-primary-600 transition-colors hover:text-primary-500 dark:text-primary-400 dark:hover:text-primary-300"
-        >
-          {{ t('auth.signUp') }}
-        </router-link>
-      </p>
+      <div class="space-y-2 text-center">
+        <p class="text-gray-500 dark:text-dark-400">
+          {{ t('auth.dontHaveAccount') }}
+          <router-link
+            to="/register"
+            class="font-medium text-primary-600 transition-colors hover:text-primary-500 dark:text-primary-400 dark:hover:text-primary-300"
+          >
+            {{ t('auth.signUp') }}
+          </router-link>
+        </p>
+        <p class="text-xs text-gray-400 dark:text-dark-500">
+          {{ t('auth.registerForGuide') }}
+        </p>
+      </div>
     </template>
   </AuthLayout>
 

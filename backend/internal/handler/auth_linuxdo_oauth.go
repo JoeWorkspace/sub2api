@@ -70,6 +70,11 @@ func (e *linuxDoTokenExchangeError) Error() string {
 // LinuxDoOAuthStart 启动 LinuxDo Connect OAuth 登录流程。
 // GET /api/v1/auth/oauth/linuxdo/start?redirect=/dashboard
 func (h *AuthHandler) LinuxDoOAuthStart(c *gin.Context) {
+	if err := h.maintenanceError(c, nil); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+
 	cfg, err := h.getLinuxDoOAuthConfig(c.Request.Context())
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -129,6 +134,11 @@ func (h *AuthHandler) LinuxDoOAuthCallback(c *gin.Context) {
 	frontendCallback := strings.TrimSpace(cfg.FrontendRedirectURL)
 	if frontendCallback == "" {
 		frontendCallback = linuxDoOAuthDefaultFrontendCB
+	}
+
+	if err := h.maintenanceError(c, nil); err != nil {
+		redirectOAuthError(c, frontendCallback, "maintenance_mode", infraerrors.Message(err), "")
+		return
 	}
 
 	if providerErr := strings.TrimSpace(c.Query("error")); providerErr != "" {

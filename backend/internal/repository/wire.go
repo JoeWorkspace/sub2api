@@ -58,6 +58,7 @@ var ProviderSet = wire.NewSet(
 	NewRedeemCodeRepository,
 	NewPromoCodeRepository,
 	NewAnnouncementRepository,
+	NewSupportTicketRepository,
 	NewAnnouncementReadRepository,
 	NewUsageLogRepository,
 	NewIdempotencyRepository,

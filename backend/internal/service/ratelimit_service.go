@@ -62,6 +62,29 @@ func (s *RateLimitService) SetTokenCacheInvalidator(invalidator TokenCacheInvali
 	s.tokenCacheInvalidator = invalidator
 }
 
+func isHardDisabledOAuthAuthMessage(message string) bool {
+	msg := strings.ToLower(strings.TrimSpace(message))
+	if msg == "" {
+		return false
+	}
+	hardDisableMarkers := []string{
+		"account has been deactivated",
+		"your openai account has been deactivated",
+		"organization has been disabled",
+		"account is disabled",
+		"account is deactivated",
+		"account deactivated",
+		"account suspended",
+		"project has been archived",
+	}
+	for _, marker := range hardDisableMarkers {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 // ErrorPolicyResult 表示错误策略检查的结果
 type ErrorPolicyResult int
 
@@ -123,8 +146,19 @@ func (s *RateLimitService) HandleUpstreamError(ctx context.Context, account *Acc
 		}
 		// 其他 400 错误（如参数问题）不处理，不禁用账号
 	case 401:
-		// 对所有 OAuth 账号在 401 错误时调用缓存失效并强制下次刷新
 		if account.Type == AccountTypeOAuth {
+			msg := "Authentication failed (401): invalid or expired credentials"
+			if upstreamMsg != "" {
+				msg = "Authentication failed (401): " + upstreamMsg
+			}
+
+			if isHardDisabledOAuthAuthMessage(upstreamMsg) {
+				s.handleAuthError(ctx, account, msg)
+				shouldDisable = true
+				break
+			}
+
+			// 对可自恢复的 OAuth 账号在 401 错误时调用缓存失效并强制下次刷新
 			// 1. 失效缓存
 			if s.tokenCacheInvalidator != nil {
 				if err := s.tokenCacheInvalidator.InvalidateToken(ctx, account); err != nil {
@@ -141,6 +175,16 @@ func (s *RateLimitService) HandleUpstreamError(ctx context.Context, account *Acc
 			} else {
 				slog.Info("oauth_401_force_refresh_set", "account_id", account.ID, "platform", account.Platform)
 			}
+
+			slog.Warn("account_oauth_401_warning",
+				"account_id", account.ID,
+				"platform", account.Platform,
+				"error", msg,
+			)
+			// OAuth 401 更适合触发当前请求 failover，而不是把账号直接打成 error。
+			// 这样能给 token 刷新留一次自恢复机会，避免大量假死账号。
+			shouldDisable = true
+			break
 		}
 		msg := "Authentication failed (401): invalid or expired credentials"
 		if upstreamMsg != "" {

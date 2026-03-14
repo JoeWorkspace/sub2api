@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand"
 	"strconv"
 	"strings"
 	"time"
@@ -54,9 +55,20 @@ type DataAccount struct {
 	AutoPauseOnExpired *bool          `json:"auto_pause_on_expired,omitempty"`
 }
 
+type DataImportDefaults struct {
+	AccountRole    string    `json:"account_role,omitempty"`
+	ProxyMode      string    `json:"proxy_mode,omitempty"`      // "random" | "balanced"
+	ProxyIDs       []int64   `json:"proxy_ids,omitempty"`
+	GroupIDs       []int64   `json:"group_ids,omitempty"`
+	Priority       *int      `json:"priority,omitempty"`
+	Concurrency    *int      `json:"concurrency,omitempty"`
+	RateMultiplier *float64  `json:"rate_multiplier,omitempty"`
+}
+
 type DataImportRequest struct {
-	Data                 DataPayload `json:"data"`
-	SkipDefaultGroupBind *bool       `json:"skip_default_group_bind"`
+	Data                 DataPayload         `json:"data"`
+	SkipDefaultGroupBind *bool               `json:"skip_default_group_bind"`
+	Defaults             *DataImportDefaults  `json:"defaults,omitempty"`
 }
 
 type DataImportResult struct {
@@ -309,6 +321,42 @@ func (h *AccountHandler) importData(ctx context.Context, req DataImportRequest) 
 			SkipDefaultGroupBind: skipDefaultGroupBind,
 		}
 
+		// 应用导入默认值（账号自身无值时使用 defaults）
+		if defs := req.Defaults; defs != nil {
+			if defs.AccountRole != "" {
+				if accountInput.Extra == nil {
+					accountInput.Extra = make(map[string]any)
+				}
+				if _, exists := accountInput.Extra["account_role"]; !exists {
+					accountInput.Extra["account_role"] = defs.AccountRole
+				}
+			}
+			if defs.Priority != nil && item.Priority == 0 {
+				accountInput.Priority = *defs.Priority
+			}
+			if defs.Concurrency != nil && item.Concurrency == 0 {
+				accountInput.Concurrency = *defs.Concurrency
+			}
+			if defs.RateMultiplier != nil && item.RateMultiplier == nil {
+				accountInput.RateMultiplier = defs.RateMultiplier
+			}
+			if len(defs.GroupIDs) > 0 && accountInput.GroupIDs == nil {
+				accountInput.GroupIDs = defs.GroupIDs
+				accountInput.SkipDefaultGroupBind = true
+			}
+			// 代理分配模式
+			if proxyID == nil && len(defs.ProxyIDs) > 0 {
+				switch defs.ProxyMode {
+				case "random":
+					pid := defs.ProxyIDs[rand.Intn(len(defs.ProxyIDs))]
+					accountInput.ProxyID = &pid
+				case "balanced":
+					pid := defs.ProxyIDs[i%len(defs.ProxyIDs)]
+					accountInput.ProxyID = &pid
+				}
+			}
+		}
+
 		if _, err := h.adminService.CreateAccount(ctx, accountInput); err != nil {
 			result.AccountFailed++
 			result.Errors = append(result.Errors, DataImportError{
@@ -347,7 +395,7 @@ func (h *AccountHandler) listAccountsFiltered(ctx context.Context, platform, acc
 	pageSize := dataPageCap
 	var out []service.Account
 	for {
-		items, total, err := h.adminService.ListAccounts(ctx, page, pageSize, platform, accountType, status, search, 0)
+		items, total, err := h.adminService.ListAccounts(ctx, page, pageSize, platform, accountType, status, search, 0, "")
 		if err != nil {
 			return nil, err
 		}

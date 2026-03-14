@@ -36,6 +36,36 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/support',
+    name: 'SupportTickets',
+    component: () => import('@/views/public/SupportTicketsView.vue'),
+    meta: {
+      requiresAuth: true,
+      title: 'Support',
+      titleKey: 'support.communityTitle'
+    }
+  },
+  {
+    path: '/support/me',
+    name: 'MySupportTickets',
+    component: () => import('@/views/public/SupportMyTicketsView.vue'),
+    meta: {
+      requiresAuth: true,
+      title: 'My Support Tickets',
+      titleKey: 'support.myTitle'
+    }
+  },
+  {
+    path: '/support/:id',
+    name: 'SupportTicketDetail',
+    component: () => import('@/views/public/SupportTicketDetailView.vue'),
+    meta: {
+      requiresAuth: true,
+      title: 'Support Ticket',
+      titleKey: 'support.detailTitle'
+    }
+  },
+  {
     path: '/login',
     name: 'Login',
     component: () => import('@/views/auth/LoginView.vue'),
@@ -177,6 +207,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/guide',
+    name: 'Guide',
+    component: () => import('@/views/user/GuideView.vue'),
+    meta: {
+      requiresAuth: false,
+      requiresAdmin: false,
+      title: 'Guide',
+      titleKey: 'guide.title',
+      descriptionKey: 'guide.subtitle'
+    }
+  },
+  {
     path: '/purchase',
     name: 'PurchaseSubscription',
     component: () => import('@/views/user/PurchaseSubscriptionView.vue'),
@@ -276,6 +318,18 @@ const routes: RouteRecordRaw[] = [
       title: 'Announcements',
       titleKey: 'admin.announcements.title',
       descriptionKey: 'admin.announcements.description'
+    }
+  },
+  {
+    path: '/admin/tickets',
+    name: 'AdminTickets',
+    component: () => import('@/views/admin/TicketsView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Support Tickets',
+      titleKey: 'admin.tickets.title',
+      descriptionKey: 'admin.tickets.description'
     }
   },
   {

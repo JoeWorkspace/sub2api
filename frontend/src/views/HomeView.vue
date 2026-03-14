@@ -51,6 +51,13 @@
           <!-- Language Switcher -->
           <LocaleSwitcher />
 
+          <router-link
+            to="/support"
+            class="rounded-full border border-gray-200/70 bg-white/80 px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:border-cyan-200 hover:text-cyan-700 dark:border-dark-700 dark:bg-dark-800/80 dark:text-dark-200 dark:hover:border-cyan-800 dark:hover:text-cyan-300"
+          >
+            {{ t('nav.support') }}
+          </router-link>
+
           <!-- Doc Link -->
           <a
             v-if="docUrl"
@@ -127,14 +134,30 @@
             </p>
 
             <!-- CTA Button -->
-            <div>
+            <div class="flex flex-col items-center gap-3 lg:items-start">
               <router-link
-                :to="isAuthenticated ? dashboardPath : '/login'"
+                v-if="isAuthenticated"
+                to="/guide"
                 class="btn btn-primary px-8 py-3 text-base shadow-lg shadow-primary-500/30"
               >
-                {{ isAuthenticated ? t('home.goToDashboard') : t('home.getStarted') }}
+                {{ t('home.viewGuide') }}
                 <Icon name="arrowRight" size="md" class="ml-2" :stroke-width="2" />
               </router-link>
+              <template v-else>
+                <router-link
+                  to="/register"
+                  class="btn btn-primary px-8 py-3 text-base shadow-lg shadow-primary-500/30"
+                >
+                  {{ t('home.cta.button') }}
+                  <Icon name="arrowRight" size="md" class="ml-2" :stroke-width="2" />
+                </router-link>
+                <p class="text-sm text-gray-500 dark:text-gray-400">
+                  {{ t('home.hasAccount') }}
+                  <router-link to="/login" class="font-medium text-primary-600 hover:underline dark:text-primary-400">
+                    {{ t('home.login') }}
+                  </router-link>
+                </p>
+              </template>
             </div>
           </div>
 
@@ -173,6 +196,34 @@
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+
+        <!-- Quick Start Steps -->
+        <div class="mb-12 rounded-2xl border border-primary-200/50 bg-white/70 p-8 backdrop-blur-sm dark:border-primary-800/30 dark:bg-dark-800/70">
+          <h2 class="mb-6 text-center text-xl font-bold text-gray-900 dark:text-white">
+            {{ t('home.quickStart.title') }}
+          </h2>
+          <div class="grid gap-6 md:grid-cols-4">
+            <div v-for="(_step, i) in 4" :key="i" class="flex flex-col items-center text-center">
+              <div class="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-primary-500 text-lg font-bold text-white shadow-md">
+                {{ i + 1 }}
+              </div>
+              <h3 class="mb-1 text-sm font-semibold text-gray-900 dark:text-white">
+                {{ t(`home.quickStart.step${i + 1}.title`) }}
+              </h3>
+              <p class="text-xs text-gray-500 dark:text-gray-400">
+                {{ t(`home.quickStart.step${i + 1}.desc`) }}
+              </p>
+            </div>
+          </div>
+          <div class="mt-6 text-center">
+            <router-link
+              :to="isAuthenticated ? '/guide' : '/register'"
+              class="inline-flex items-center gap-1.5 text-sm font-medium text-primary-600 hover:underline dark:text-primary-400"
+            >
+              {{ isAuthenticated ? t('home.quickStart.goGuide') : t('home.quickStart.goRegister') }} &rarr;
+            </router-link>
           </div>
         </div>
 
@@ -417,7 +468,7 @@ const authStore = useAuthStore()
 const appStore = useAppStore()
 
 // Site settings - directly from appStore (already initialized from injected config)
-const siteName = computed(() => appStore.cachedPublicSettings?.site_name || appStore.siteName || 'Sub2API')
+const siteName = computed(() => appStore.cachedPublicSettings?.site_name || appStore.siteName || 'Codexer的中转站')
 const siteLogo = computed(() => appStore.cachedPublicSettings?.site_logo || appStore.siteLogo || '')
 const siteSubtitle = computed(() => appStore.cachedPublicSettings?.site_subtitle || 'AI API Gateway Platform')
 const docUrl = computed(() => appStore.cachedPublicSettings?.doc_url || appStore.docUrl || '')

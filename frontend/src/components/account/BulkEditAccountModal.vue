@@ -441,6 +441,44 @@
         </div>
       </div>
 
+      <!-- Account Role -->
+      <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
+        <div class="mb-3 flex items-center justify-between">
+          <label class="input-label mb-0" for="bulk-edit-role-enabled">{{ t('admin.accounts.accountRole') }}</label>
+          <input
+            v-model="enableRole"
+            id="bulk-edit-role-enabled"
+            type="checkbox"
+            class="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+          />
+        </div>
+        <div :class="!enableRole && 'pointer-events-none opacity-50'">
+          <div class="flex rounded-lg bg-gray-100 p-1 dark:bg-dark-700">
+            <button
+              type="button"
+              @click="bulkRole = 'child'"
+              :class="[
+                'flex flex-1 items-center justify-center rounded-md px-4 py-2 text-sm font-medium transition-all',
+                bulkRole === 'child'
+                  ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-600 dark:text-white'
+                  : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+              ]"
+            >{{ t('admin.accounts.roleChild') }}</button>
+            <button
+              type="button"
+              @click="bulkRole = 'parent'"
+              :class="[
+                'flex flex-1 items-center justify-center rounded-md px-4 py-2 text-sm font-medium transition-all',
+                bulkRole === 'parent'
+                  ? 'bg-white text-orange-600 shadow-sm dark:bg-dark-600 dark:text-orange-400'
+                  : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+              ]"
+            >{{ t('admin.accounts.roleParent') }}</button>
+          </div>
+          <p class="input-hint">{{ t('admin.accounts.roleHint') }}</p>
+        </div>
+      </div>
+
       <!-- Proxy -->
       <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <div class="mb-3 flex items-center justify-between">
@@ -720,6 +758,7 @@ const enableModelRestriction = ref(false)
 const enableCustomErrorCodes = ref(false)
 const enableInterceptWarmup = ref(false)
 const enableProxy = ref(false)
+const enableRole = ref(false)
 const enableConcurrency = ref(false)
 const enablePriority = ref(false)
 const enableRateMultiplier = ref(false)
@@ -736,6 +775,7 @@ const selectedErrorCodes = ref<number[]>([])
 const customErrorCodeInput = ref<number | null>(null)
 const interceptWarmupRequests = ref(false)
 const proxyId = ref<number | null>(null)
+const bulkRole = ref('child')
 const concurrency = ref(1)
 const priority = ref(1)
 const rateMultiplier = ref(1)
@@ -1080,6 +1120,10 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
     updates.credentials = credentials
   }
 
+  if (enableRole.value) {
+    updates.extra = { ...(updates.extra as Record<string, unknown> || {}), account_role: bulkRole.value }
+  }
+
   return Object.keys(updates).length > 0 ? updates : null
 }
 
@@ -1154,6 +1198,7 @@ watch(
       enableCustomErrorCodes.value = false
       enableInterceptWarmup.value = false
       enableProxy.value = false
+      enableRole.value = false
       enableConcurrency.value = false
       enablePriority.value = false
       enableRateMultiplier.value = false
@@ -1169,6 +1214,7 @@ watch(
       customErrorCodeInput.value = null
       interceptWarmupRequests.value = false
       proxyId.value = null
+      bulkRole.value = 'child'
       concurrency.value = 1
       priority.value = 1
       rateMultiplier.value = 1

@@ -12,9 +12,10 @@ func RegisterUserRoutes(
 	v1 *gin.RouterGroup,
 	h *handler.Handlers,
 	jwtAuth middleware.JWTAuthMiddleware,
+	maintenance gin.HandlerFunc,
 ) {
 	authenticated := v1.Group("")
-	authenticated.Use(gin.HandlerFunc(jwtAuth))
+	authenticated.Use(gin.HandlerFunc(jwtAuth), maintenance)
 	{
 		// 用户接口
 		user := authenticated.Group("/user")

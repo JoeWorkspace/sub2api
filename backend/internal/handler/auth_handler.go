@@ -6,6 +6,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -104,9 +105,34 @@ func (h *AuthHandler) respondWithTokenPair(c *gin.Context, user *service.User) {
 	})
 }
 
+func (h *AuthHandler) maintenanceError(ctx *gin.Context, user *service.User) error {
+	if h == nil || h.settingSvc == nil {
+		return nil
+	}
+
+	state, err := h.settingSvc.GetMaintenanceState(ctx.Request.Context())
+	if err != nil || state == nil || !state.Enabled {
+		return nil
+	}
+	if user != nil && user.IsAdmin() {
+		return nil
+	}
+
+	message := strings.TrimSpace(state.Message)
+	if message == "" {
+		message = "Service is temporarily unavailable due to maintenance"
+	}
+	return infraerrors.ServiceUnavailable("MAINTENANCE_MODE", message)
+}
+
 // Register handles user registration
 // POST /api/v1/auth/register
 func (h *AuthHandler) Register(c *gin.Context) {
+	if err := h.maintenanceError(c, nil); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+
 	var req RegisterRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "Invalid request: "+err.Error())
@@ -132,6 +158,11 @@ func (h *AuthHandler) Register(c *gin.Context) {
 // SendVerifyCode 发送邮箱验证码
 // POST /api/v1/auth/send-verify-code
 func (h *AuthHandler) SendVerifyCode(c *gin.Context) {
+	if err := h.maintenanceError(c, nil); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+
 	var req SendVerifyCodeRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "Invalid request: "+err.Error())
@@ -177,6 +208,11 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 	_ = token // token 由 authService.Login 返回但此处由 respondWithTokenPair 重新生成
+
+	if err := h.maintenanceError(c, user); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
 
 	// Check if TOTP 2FA is enabled for this user
 	if h.totpService != nil && h.settingSvc.IsTotpEnabled(c.Request.Context()) && user.TotpEnabled {
@@ -261,6 +297,11 @@ func (h *AuthHandler) Login2FA(c *gin.Context) {
 		return
 	}
 
+	if err := h.maintenanceError(c, user); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+
 	h.respondWithTokenPair(c, user)
 }
 
@@ -308,6 +349,11 @@ type ValidatePromoCodeResponse struct {
 // ValidatePromoCode 验证优惠码（公开接口，注册前调用）
 // POST /api/v1/auth/validate-promo-code
 func (h *AuthHandler) ValidatePromoCode(c *gin.Context) {
+	if err := h.maintenanceError(c, nil); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+
 	// 检查优惠码功能是否启用
 	if h.settingSvc != nil && !h.settingSvc.IsPromoCodeEnabled(c.Request.Context()) {
 		response.Success(c, ValidatePromoCodeResponse{
@@ -375,6 +421,11 @@ type ValidateInvitationCodeResponse struct {
 // ValidateInvitationCode 验证邀请码（公开接口，注册前调用）
 // POST /api/v1/auth/validate-invitation-code
 func (h *AuthHandler) ValidateInvitationCode(c *gin.Context) {
+	if err := h.maintenanceError(c, nil); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+
 	// 检查邀请码功能是否启用
 	if h.settingSvc == nil || !h.settingSvc.IsInvitationCodeEnabled(c.Request.Context()) {
 		response.Success(c, ValidateInvitationCodeResponse{
@@ -436,6 +487,11 @@ type ForgotPasswordResponse struct {
 // ForgotPassword 请求密码重置
 // POST /api/v1/auth/forgot-password
 func (h *AuthHandler) ForgotPassword(c *gin.Context) {
+	if err := h.maintenanceError(c, nil); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+
 	var req ForgotPasswordRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "Invalid request: "+err.Error())
@@ -482,6 +538,11 @@ type ResetPasswordResponse struct {
 // ResetPassword 重置密码
 // POST /api/v1/auth/reset-password
 func (h *AuthHandler) ResetPassword(c *gin.Context) {
+	if err := h.maintenanceError(c, nil); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+
 	var req ResetPasswordRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "Invalid request: "+err.Error())
