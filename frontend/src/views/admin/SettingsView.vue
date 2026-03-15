@@ -55,6 +55,53 @@
           </div>
         </div>
 
+        <!-- Log Management Shortcut -->
+        <div class="card">
+          <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
+            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+              {{ t('admin.settings.logManagement.title') }}
+            </h2>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              {{ t('admin.settings.logManagement.description') }}
+            </p>
+          </div>
+          <div class="space-y-4 p-6">
+            <div class="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800 dark:border-blue-800 dark:bg-blue-900/20 dark:text-blue-300">
+              {{ t('admin.settings.logManagement.hint') }}
+            </div>
+
+            <div class="grid gap-3 md:grid-cols-2">
+              <div class="rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-dark-700 dark:bg-dark-800/60">
+                <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
+                  {{ t('admin.settings.logManagement.runtimeTitle') }}
+                </h3>
+                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                  {{ t('admin.settings.logManagement.runtimeDescription') }}
+                </p>
+              </div>
+
+              <div class="rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-dark-700 dark:bg-dark-800/60">
+                <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
+                  {{ t('admin.settings.logManagement.cleanupTitle') }}
+                </h3>
+                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                  {{ t('admin.settings.logManagement.cleanupDescription') }}
+                </p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-3">
+              <button
+                type="button"
+                class="btn btn-primary"
+                @click="goToOpsLogs"
+              >
+                {{ t('admin.settings.logManagement.openOps') }}
+              </button>
+            </div>
+          </div>
+        </div>
+
         <!-- Admin API Key Settings -->
         <div class="card">
           <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
@@ -1194,6 +1241,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { adminAPI } from '@/api'
 import type { SystemSettings, UpdateSettingsRequest } from '@/api/admin/settings'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -1205,6 +1253,7 @@ import { useAppStore } from '@/stores'
 const { t } = useI18n()
 const appStore = useAppStore()
 const { copyToClipboard } = useClipboard()
+const router = useRouter()
 
 const loading = ref(true)
 const saving = ref(false)
@@ -1316,6 +1365,10 @@ async function setAndCopyLinuxdoRedirectUrl() {
 
   form.linuxdo_connect_redirect_url = url
   await copyToClipboard(url, t('admin.settings.linuxdo.redirectUrlSetAndCopied'))
+}
+
+function goToOpsLogs() {
+  void router.push('/admin/ops')
 }
 
 function handleLogoUpload(event: Event) {

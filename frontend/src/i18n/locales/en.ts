@@ -3066,7 +3066,7 @@ export default {
       },
       alertEvents: {
         title: 'Alert Events',
-        description: 'Recent alert firing/resolution records (email-only)',
+        description: 'Recent alert firing/resolution records',
         loading: 'Loading...',
         empty: 'No alert events',
         loadFailed: 'Failed to load alert events',
@@ -3114,7 +3114,7 @@ export default {
       },
       alertRules: {
         title: 'Alert Rules',
-        description: 'Create and manage threshold-based system alerts (email-only)',
+        description: 'Create and manage threshold-based system alerts (email and mobile push)',
         loading: 'Loading...',
         empty: 'No alert rules',
         loadFailed: 'Failed to load alert rules',
@@ -3193,7 +3193,7 @@ export default {
           sustained: 'Sustained (samples)',
           cooldown: 'Cooldown (minutes)',
           enabled: 'Enabled',
-          notifyEmail: 'Send email notifications'
+          notifyEmail: 'Send alert notifications'
         },
         validation: {
           title: 'Please fix the following issues',
@@ -3299,6 +3299,8 @@ export default {
           invalid: 'Invalid email notification config',
           alertRecipientsRequired: 'Alert emails are enabled but no recipients are configured',
           reportRecipientsRequired: 'Report emails are enabled but no recipients are configured',
+          pushServerUrlInvalid: 'Mobile push server URL must be a valid http/https URL',
+          pushDeviceKeysRequired: 'Mobile push is enabled but no Bark device keys are configured',
           invalidRecipients: 'One or more recipient emails are invalid',
           rateLimitRange: 'Rate limit per hour must be a number ≥ 0',
           batchWindowRange: 'Batch window must be between 0 and 86400 seconds',
@@ -3322,6 +3324,16 @@ export default {
         emailPlaceholder: 'Enter email address',
         recipientsHint: 'If empty, the system will use the first admin email as default recipient',
         minSeverity: 'Minimum Severity',
+        mobilePushConfig: 'Mobile Push Configuration',
+        enableMobilePush: 'Enable Mobile Push',
+        pushProvider: 'Push Provider',
+        barkServerUrl: 'Bark Server URL',
+        barkServerUrlPlaceholder: 'https://api.day.app',
+        barkServerUrlHint: 'Use the official Bark service by default, or point this to your self-hosted Bark server.',
+        barkDeviceKeys: 'Bark Device Keys',
+        barkDeviceKeyPlaceholder: 'Enter a device key',
+        barkDeviceKeysHint: 'Add one or more device keys to push alerts to multiple phones.',
+        pushRateLimitPerHour: 'Mobile push rate limit per hour',
         reportConfig: 'Report Configuration',
         enableReport: 'Enable Reports',
         reportRecipients: 'Report Recipient Emails',
@@ -3448,6 +3460,16 @@ export default {
     settings: {
       title: 'System Settings',
       description: 'Manage registration, email verification, default values, and SMTP settings',
+      logManagement: {
+        title: 'Logs and Cleanup',
+        description: 'Log settings, retention policy, and manual cleanup entry.',
+        hint: 'You do not need to delete logs manually on the server. The Ops page already supports retention days, live logging settings, and manual cleanup of system logs by filter.',
+        runtimeTitle: 'Live Logging Settings',
+        runtimeDescription: 'Adjust log level, sampling, stacktrace threshold, and retention days online. Changes apply immediately after saving.',
+        cleanupTitle: 'Manual Log Cleanup',
+        cleanupDescription: 'Open the Ops page to filter system logs by time range, level, component, platform, and more, then clean them up safely.',
+        openOps: 'Open Ops Log Page'
+      },
       registration: {
         title: 'Registration Settings',
         description: 'Control user registration and verification',

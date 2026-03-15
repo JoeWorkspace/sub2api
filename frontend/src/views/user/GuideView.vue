@@ -1,49 +1,67 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-4xl space-y-8 pb-12">
-      <!-- Page Header -->
+    <div class="mx-auto max-w-7xl space-y-8 pb-12">
       <div class="text-center">
         <h1 class="text-3xl font-bold text-gray-900 dark:text-white">
           使用指南
         </h1>
         <p class="mt-2 text-gray-500 dark:text-gray-400">
-          按照以下步骤，快速完成配置并开始使用
+          左侧选择教程目录，右侧查看当前章节内容
         </p>
       </div>
 
-      <div class="grid gap-4">
-        <div class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-dark-700 dark:bg-dark-800">
-          <div class="border-b border-gray-100 px-4 py-3 dark:border-dark-700">
-            <h2 class="text-sm font-semibold text-gray-900 dark:text-white">微信售后群</h2>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">进群后可获取售后支持与使用答疑</p>
+      <div class="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)] xl:gap-8">
+        <aside class="space-y-4 lg:sticky lg:top-6 self-start">
+          <nav class="card p-3">
+            <div class="px-3 pb-3 pt-1">
+              <h2 class="text-sm font-semibold text-gray-900 dark:text-white">教程目录</h2>
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">点击章节后切换右侧内容</p>
+            </div>
+            <div class="flex gap-3 overflow-x-auto px-1 pb-1 lg:flex-col lg:overflow-visible">
+              <button
+                v-for="section in sections"
+                :key="section.id"
+                @click="setActiveSection(section.id)"
+                :class="[
+                  'group min-w-[180px] rounded-2xl border px-4 py-3 text-left transition-all lg:min-w-0',
+                  activeSection === section.id
+                    ? 'border-primary-200 bg-primary-50 text-primary-700 shadow-sm dark:border-primary-800/60 dark:bg-primary-900/20 dark:text-primary-300'
+                    : 'border-gray-200 bg-white text-gray-700 hover:border-primary-200 hover:bg-primary-50/60 dark:border-dark-700 dark:bg-dark-800 dark:text-gray-300 dark:hover:border-primary-800/60 dark:hover:bg-primary-900/10'
+                ]"
+              >
+                <div class="flex items-start gap-3">
+                  <span
+                    :class="[
+                      'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold',
+                      activeSection === section.id
+                        ? 'bg-primary-500 text-white'
+                        : 'bg-gray-100 text-gray-600 group-hover:bg-primary-100 group-hover:text-primary-700 dark:bg-dark-700 dark:text-gray-300 dark:group-hover:bg-primary-900/40 dark:group-hover:text-primary-300'
+                    ]"
+                  >
+                    {{ section.step }}
+                  </span>
+                  <div class="min-w-0">
+                    <div class="text-sm font-semibold">{{ section.label }}</div>
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                      {{ section.desc }}
+                    </p>
+                  </div>
+                </div>
+              </button>
+            </div>
+          </nav>
+
+          <div class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-dark-700 dark:bg-dark-800">
+            <div class="border-b border-gray-100 px-4 py-3 dark:border-dark-700">
+              <h2 class="text-sm font-semibold text-gray-900 dark:text-white">微信售后群</h2>
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">进群后可获取售后支持与使用答疑</p>
+            </div>
+            <GuideImage :src="guideGroupImageSrc" alt="微信售后群" img-class="mx-auto max-w-sm" />
           </div>
-          <GuideImage :src="guideGroupImageSrc" alt="微信售后群" img-class="mx-auto max-w-sm" />
-        </div>
-      </div>
+        </aside>
 
-      <!-- Quick Nav -->
-      <nav class="card p-4">
-        <div class="flex flex-wrap gap-3 justify-center">
-          <button
-            v-for="section in sections"
-            :key="section.id"
-            @click="scrollTo(section.id)"
-            class="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors
-              bg-gray-100 text-gray-700 hover:bg-primary-50 hover:text-primary-600
-              dark:bg-dark-700 dark:text-gray-300 dark:hover:bg-primary-900/30 dark:hover:text-primary-400"
-          >
-            <span class="flex h-5 w-5 items-center justify-center rounded-full bg-primary-500 text-[10px] font-bold text-white">
-              {{ section.step }}
-            </span>
-            {{ section.label }}
-          </button>
-        </div>
-      </nav>
-
-      <!-- ============================================ -->
-      <!-- Section 1: Client Installation               -->
-      <!-- ============================================ -->
-      <section id="section-install" class="scroll-mt-6">
+        <div class="min-w-0">
+          <section v-if="activeSection === 'section-install'">
         <SectionHeader :step="1" title="客户端安装教程" desc="选择您偏好的客户端，按步骤完成安装" />
 
         <div class="card mt-4 overflow-hidden">
@@ -138,12 +156,9 @@
             去兑换页面 &rarr;
           </button>
         </div>
-      </section>
+          </section>
 
-      <!-- ============================================ -->
-      <!-- Section 2: Redeem Code                       -->
-      <!-- ============================================ -->
-      <section id="section-redeem" class="scroll-mt-6">
+          <section v-else-if="activeSection === 'section-redeem'">
         <SectionHeader :step="2" title="兑换码使用指南" desc="按照以下步骤，轻松完成兑换码兑换" />
 
         <div class="card mt-4 overflow-hidden">
@@ -215,12 +230,9 @@
             去 API 密钥页面 &rarr;
           </button>
         </div>
-      </section>
+          </section>
 
-      <!-- ============================================ -->
-      <!-- Section 3: API Key                           -->
-      <!-- ============================================ -->
-      <section id="section-apikey" class="scroll-mt-6">
+          <section v-else-if="activeSection === 'section-apikey'">
         <SectionHeader :step="3" title="API 密钥使用教程" desc="创建密钥并获取各平台接入配置" />
 
         <div class="card mt-4 p-6 space-y-6">
@@ -246,13 +258,107 @@
             <GuideImage src="/guide/redeem-new-6.png" alt="密钥配置详情截图" />
           </StepCard>
         </div>
-      </section>
+          </section>
 
-      <!-- ============================================ -->
-      <!-- Section 4: OpenClaw Tutorial                 -->
-      <!-- ============================================ -->
-      <section id="section-openclaw" class="scroll-mt-6">
-        <SectionHeader :step="4" title="OpenClaw 接入教程" desc="用 AI 快速接入（推荐）" />
+          <section v-else-if="activeSection === 'section-ccs'">
+        <SectionHeader :step="4" title="CCS（Claude Code Switch）接入" desc="通过 CC Switch 一键导入客户端配置" />
+
+        <div class="card mt-4 p-6 space-y-6">
+          <StepCard :step="1" title="先安装并打开 CC Switch">
+            <p class="text-sm text-gray-600 dark:text-gray-400">
+              请先确保本机已经安装并能正常打开 Claude Code Switch（CCS）。如果本机没有注册
+              <code class="rounded bg-gray-100 px-1 dark:bg-dark-700">ccswitch://</code>
+              协议，后续点击导入时会失败。
+            </p>
+            <div class="rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 px-3 py-2">
+              <p class="text-xs text-amber-700 dark:text-amber-300">
+                如果浏览器点击导入后没有自动打开 CCS，一般就是客户端未安装或协议未注册。
+              </p>
+            </div>
+          </StepCard>
+
+          <StepCard :step="2" title="在 API 密钥页面点击导入到 CC Switch">
+            <p class="text-sm text-gray-600 dark:text-gray-400">
+              进入 API 密钥页面，找到对应密钥后点击「导入到 CC Switch」。系统会根据分组平台自动生成导入配置并唤起 CCS。
+            </p>
+            <div class="rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 px-3 py-2">
+              <p class="text-xs text-blue-700 dark:text-blue-300">
+                OpenAI 分组会导入为 Codex，Anthropic 分组会导入为 Claude，Gemini 分组会导入为 Gemini。Antigravity 分组会先让你选择导入到 Claude Code 还是 Gemini CLI。
+              </p>
+            </div>
+            <button
+              @click="goToKeys"
+              class="inline-flex items-center gap-2 rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-primary-600 transition-colors"
+            >
+              去 API 密钥页面 &rarr;
+            </button>
+          </StepCard>
+
+          <StepCard :step="3" title="确认 provider 导入成功并开始使用">
+            <p class="text-sm text-gray-600 dark:text-gray-400">
+              导入成功后，CCS 中会新增一个名为
+              <code class="rounded bg-gray-100 px-1 dark:bg-dark-700">sub2api</code>
+              的 provider。随后在 CCS 里切换到对应客户端配置即可开始使用。
+            </p>
+            <div class="rounded-lg bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 px-3 py-2">
+              <p class="text-xs text-green-700 dark:text-green-300">
+                如果你只是想快速接入，不想手动改配置文件，CCS 是最省事的方式之一。
+              </p>
+            </div>
+          </StepCard>
+        </div>
+          </section>
+
+          <section v-else-if="activeSection === 'section-opencode'">
+        <SectionHeader :step="5" title="OpenCode 接入教程" desc="使用 opencode.json 完成接入配置" />
+
+        <div class="card mt-4 p-6 space-y-6">
+          <StepCard :step="1" title="打开 API 密钥页的“使用密钥”弹窗">
+            <p class="text-sm text-gray-600 dark:text-gray-400">
+              在 API 密钥页面找到目标密钥，点击「使用密钥」，然后切换到
+              <code class="rounded bg-gray-100 px-1 dark:bg-dark-700">OpenCode</code>
+              或
+              <code class="rounded bg-gray-100 px-1 dark:bg-dark-700">OpenCode CLI</code>
+              标签。
+            </p>
+            <GuideImage src="/guide/use-key-dialog.png" alt="使用密钥弹窗截图" />
+          </StepCard>
+
+          <StepCard :step="2" title="写入 opencode.json 配置文件">
+            <p class="text-sm text-gray-600 dark:text-gray-400">
+              推荐直接使用弹窗里生成的配置；如果你想手动维护，也可以参考下面的示例写入配置文件。
+            </p>
+            <div class="rounded-lg bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 px-3 py-2">
+              <p class="text-xs text-yellow-700 dark:text-yellow-300">
+                配置文件通常位于
+                <code class="rounded bg-yellow-100 dark:bg-yellow-900/40 px-1">~/.config/opencode/opencode.json</code>
+                ，Windows 可放在
+                <code class="rounded bg-yellow-100 dark:bg-yellow-900/40 px-1">%USERPROFILE%\.config\opencode\opencode.json</code>
+                。
+              </p>
+            </div>
+            <CodeBlock :code="openCodeConfigExample" filename="opencode.json" />
+          </StepCard>
+
+          <StepCard :step="3" title="启动 OpenCode 并选择模型">
+            <p class="text-sm text-gray-600 dark:text-gray-400">
+              保存完成后重启 OpenCode / OpenCode CLI。模型列表里可直接选择
+              <code class="rounded bg-gray-100 px-1 dark:bg-dark-700">gpt-5.4@opencode-low</code>
+              、
+              <code class="rounded bg-gray-100 px-1 dark:bg-dark-700">gpt-5.4@opencode-medium</code>
+              等别名开始使用。
+            </p>
+            <div class="rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 px-3 py-2">
+              <p class="text-xs text-blue-700 dark:text-blue-300">
+                如果不想手动建文件，直接在“使用密钥”弹窗里复制官方生成的 OpenCode 配置即可，和站点当前 API 地址保持一致。
+              </p>
+            </div>
+          </StepCard>
+        </div>
+          </section>
+
+          <section v-else-if="activeSection === 'section-openclaw'">
+        <SectionHeader :step="6" title="OpenClaw 接入教程" desc="用 AI 快速接入（推荐）" />
 
         <!-- Tips -->
         <div class="mt-4 space-y-3">
@@ -260,6 +366,20 @@
             <p class="text-sm text-blue-800 dark:text-blue-200">
               <span class="font-semibold">以下操作流程和提示词适用于 Codex、OpenCode、Cursor、Trae 等主流 AI Agent</span>，示例以 Claude Code 为例，你可以使用任意外部 Agent 完成这些步骤。
             </p>
+          </div>
+          <div class="rounded-lg bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-800 p-4">
+            <p class="text-sm font-semibold text-indigo-800 dark:text-indigo-200">
+              须知零：必须先把 Codex 配好
+            </p>
+            <p class="mt-1 text-sm text-indigo-700 dark:text-indigo-300">
+              在接入 OpenClaw 之前，请先完成前面的 Codex 客户端安装和 API 密钥配置，确保你已经可以用 Codex 正常调用本站模型。否则后面的 Skill 安装和配置提示词无法顺利执行。
+            </p>
+            <button
+              @click="setActiveSection('section-install')"
+              class="mt-3 inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-indigo-700 transition-colors"
+            >
+              去 Codex 教程 &rarr;
+            </button>
           </div>
           <div class="rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 p-4">
             <p class="text-sm font-semibold text-amber-800 dark:text-amber-200">
@@ -324,13 +444,10 @@
             <GuideImage src="/guide/openclaw6.png" alt="配置完成截图" />
           </StepCard>
         </div>
-      </section>
+          </section>
 
-      <!-- ============================================ -->
-      <!-- Section 5: FAQ                               -->
-      <!-- ============================================ -->
-      <section id="section-faq" class="scroll-mt-6">
-        <SectionHeader :step="5" title="常见问题" desc="遇到问题？先看看这里" />
+          <section v-else-if="activeSection === 'section-faq'">
+        <SectionHeader :step="7" title="常见问题" desc="遇到问题？先看看这里" />
 
         <div class="mt-4 space-y-3">
           <details
@@ -352,7 +469,9 @@
             </div>
           </details>
         </div>
-      </section>
+          </section>
+        </div>
+      </div>
     </div>
   </AppLayout>
 </template>
@@ -504,8 +623,19 @@ const GuideImage = {
 
 // --- Data ---
 
+const sections = [
+  { id: 'section-install', step: 1, label: '客户端安装', desc: 'CLI / VSCode 安装与验证' },
+  { id: 'section-redeem', step: 2, label: '兑换码使用', desc: '注册、兑换与激活订阅' },
+  { id: 'section-apikey', step: 3, label: 'API 密钥', desc: '创建密钥并获取接入配置' },
+  { id: 'section-ccs', step: 4, label: 'CCS 接入', desc: 'Claude Code Switch 一键导入' },
+  { id: 'section-opencode', step: 5, label: 'OpenCode 接入', desc: 'OpenCode / OpenCode CLI 配置' },
+  { id: 'section-openclaw', step: 6, label: 'OpenClaw 接入', desc: '外部 Agent 配置教程' },
+  { id: 'section-faq', step: 7, label: '常见问题', desc: '常见故障和说明' }
+]
+
 const activeInstallTab = ref('vscode')
 const activeRedeemTab = ref('new')
+const activeSection = ref(sections[0].id)
 const router = useRouter()
 const appStore = useAppStore()
 
@@ -533,14 +663,6 @@ const nodeDownloadLabel = computed(() => {
   if (userOS.value === 'mac') return '下载 macOS 版 Node.js'
   return '下载 Node.js'
 })
-
-const sections = [
-  { id: 'section-install', step: 1, label: '客户端安装' },
-  { id: 'section-redeem', step: 2, label: '兑换码使用' },
-  { id: 'section-apikey', step: 3, label: 'API 密钥' },
-  { id: 'section-openclaw', step: 4, label: 'OpenClaw 接入' },
-  { id: 'section-faq', step: 5, label: '常见问题' }
-]
 
 const installTabs = [
   { id: 'vscode', label: 'VSCode 插件安装', badge: '推荐' },
@@ -580,12 +702,48 @@ const openclawConfigPrompt = `使用openclaw-config为我的openclaw接入gpt-5.
     "model": { "primary": "openai/gpt-5.4" },
     "workspace": "/<换成你的用户级目录>/.openclaw/workspace",
     "compaction": { "mode": "safeguard" },
-    "thinkingDefault": "medium",
+    "thinkingDefault": "low",
     "timeoutSeconds": 1800,
     "maxConcurrent": 4,
     "subagents": { "maxConcurrent": 8 }
   }
 }`
+
+const openCodeConfigExample = computed(() =>
+  JSON.stringify(
+    {
+      provider: {
+        openai: {
+          options: {
+            baseURL: `${resolveGuideBaseUrl()}/v1`,
+            apiKey: '<换成你的apikey>'
+          },
+          models: {
+            'gpt-5.4@opencode-low': {},
+            'gpt-5.4@opencode-medium': {},
+            'gpt-5.4@opencode-high': {},
+            'gpt-5.4@opencode-xhigh': {}
+          }
+        }
+      },
+      agent: {
+        build: {
+          options: {
+            store: false
+          }
+        },
+        plan: {
+          options: {
+            store: false
+          }
+        }
+      },
+      $schema: 'https://opencode.ai/config.json'
+    },
+    null,
+    2
+  )
+)
 
 const faqs = [
   {
@@ -600,8 +758,24 @@ const faqs = [
 
 // --- Methods ---
 
-function scrollTo(id: string) {
-  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
+function isValidSection(id: string) {
+  return sections.some((section) => section.id === id)
+}
+
+function setActiveSection(id: string) {
+  if (!isValidSection(id)) return
+  activeSection.value = id
+  if (window.location.hash !== `#${id}`) {
+    window.history.replaceState(null, '', `#${id}`)
+  }
+}
+
+function resolveGuideBaseUrl() {
+  const configured = appStore.cachedPublicSettings?.api_base_url?.trim()
+  if (configured) {
+    return configured.replace(/\/+$/, '')
+  }
+  return window.location.origin.replace(/\/+$/, '')
 }
 
 function goToRedeem() {
@@ -613,6 +787,11 @@ function goToKeys() {
 }
 
 onMounted(() => {
+  const hashSection = window.location.hash.replace(/^#/, '')
+  if (isValidSection(hashSection)) {
+    activeSection.value = hashSection
+  }
+
   if (!appStore.publicSettingsLoaded) {
     void appStore.fetchPublicSettings()
   }

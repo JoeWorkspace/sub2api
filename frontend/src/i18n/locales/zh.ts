@@ -3236,7 +3236,7 @@ export default {
       },
       alertEvents: {
         title: '告警事件',
-        description: '最近的告警触发/恢复记录（仅邮件通知）',
+        description: '最近的告警触发/恢复记录',
         loading: '加载中...',
         empty: '暂无告警事件',
         loadFailed: '加载告警事件失败',
@@ -3284,7 +3284,7 @@ export default {
       },
       alertRules: {
         title: '告警规则',
-        description: '创建与管理系统阈值告警（仅邮件通知）',
+        description: '创建与管理系统阈值告警（支持邮件与手机推送）',
         loading: '加载中...',
         empty: '暂无告警规则',
         loadFailed: '加载告警规则失败',
@@ -3363,7 +3363,7 @@ export default {
           sustained: '连续样本数（每分钟）',
           cooldown: '冷却期（分钟）',
           enabled: '启用',
-          notifyEmail: '发送邮件通知'
+          notifyEmail: '发送告警通知'
         },
         validation: {
           title: '请先修正以下问题',
@@ -3469,6 +3469,8 @@ export default {
           invalid: '邮件通知配置不合法',
           alertRecipientsRequired: '已启用告警邮件，但未配置任何收件人',
           reportRecipientsRequired: '已启用报告邮件，但未配置任何收件人',
+          pushServerUrlInvalid: '手机推送服务器地址必须是有效的 http/https URL',
+          pushDeviceKeysRequired: '已启用手机推送，但未配置任何 Bark device key',
           invalidRecipients: '存在不合法的收件人邮箱',
           rateLimitRange: '每小时限额必须为 ≥ 0 的数字',
           batchWindowRange: '合并窗口必须在 0 到 86400 秒之间',
@@ -3492,6 +3494,16 @@ export default {
         emailPlaceholder: '输入邮箱地址',
         recipientsHint: '若为空，系统将使用第一个管理员邮箱作为默认收件人',
         minSeverity: '最低级别',
+        mobilePushConfig: '手机推送配置',
+        enableMobilePush: '启用手机推送',
+        pushProvider: '推送通道',
+        barkServerUrl: 'Bark 服务地址',
+        barkServerUrlPlaceholder: 'https://api.day.app',
+        barkServerUrlHint: '默认填 Bark 官方服务地址；自建 Bark 服务可改成你自己的域名。',
+        barkDeviceKeys: 'Bark Device Key',
+        barkDeviceKeyPlaceholder: '输入一个 device key',
+        barkDeviceKeysHint: '可添加多个 device key，对应多台手机。',
+        pushRateLimitPerHour: '手机推送每小时限频',
         reportConfig: '评估报告配置',
         enableReport: '开启评估报告',
         reportRecipients: '评估报告接收邮箱',
@@ -3619,6 +3631,16 @@ export default {
     settings: {
       title: '系统设置',
       description: '管理注册、邮箱验证、默认值和 SMTP 设置',
+      logManagement: {
+        title: '日志与清理',
+        description: '日志相关设置、保留策略和手动清理入口。',
+        hint: '不需要上服务器手工删日志。运维监控页已经支持日志保留天数、实时日志配置，以及按筛选条件手动清理系统日志。',
+        runtimeTitle: '实时日志配置',
+        runtimeDescription: '可在线调整日志级别、采样、堆栈阈值和保留天数，保存后立即生效。',
+        cleanupTitle: '手动清理日志',
+        cleanupDescription: '进入运维监控页后，可按时间范围、级别、组件、平台等条件筛选并清理系统日志。',
+        openOps: '打开运维日志页'
+      },
       registration: {
         title: '注册设置',
         description: '控制用户注册和验证',
