@@ -70,6 +70,14 @@ var codexModelMap = map[string]string{
 	"gpt-5-nano":                 "gpt-5.1",
 }
 
+var openAIChatGPTInternalUnsupportedFields = []string{
+	"user",
+	"metadata",
+	"prompt_cache_retention",
+	"safety_identifier",
+	"stream_options",
+}
+
 type codexTransformResult struct {
 	Modified        bool
 	NormalizedModel string

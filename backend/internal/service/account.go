@@ -9,6 +9,15 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
+)
+
+type OpenAIUpstreamEndpoint string
+
+const (
+	OpenAIUpstreamEndpointResponses         OpenAIUpstreamEndpoint = "responses"
+	OpenAIUpstreamEndpointChatCompletions   OpenAIUpstreamEndpoint = "chat_completions"
+	OpenAIUpstreamEndpointImagesGenerations OpenAIUpstreamEndpoint = "images_generations"
 )
 
 type Account struct {
@@ -623,11 +632,19 @@ func (a *Account) IsOpenAIApiKey() bool {
 	return a.IsOpenAI() && a.Type == AccountTypeAPIKey
 }
 
+func (a *Account) IsOpenAIUpstream() bool {
+	return a.IsOpenAI() && a.Type == AccountTypeUpstream
+}
+
+func (a *Account) IsOpenAIAPICompatible() bool {
+	return a.IsOpenAIApiKey() || a.IsOpenAIUpstream()
+}
+
 func (a *Account) GetOpenAIBaseURL() string {
 	if !a.IsOpenAI() {
 		return ""
 	}
-	if a.Type == AccountTypeAPIKey {
+	if a.Type == AccountTypeAPIKey || a.Type == AccountTypeUpstream {
 		baseURL := a.GetCredential("base_url")
 		if baseURL != "" {
 			return baseURL
@@ -658,7 +675,7 @@ func (a *Account) GetOpenAIIDToken() string {
 }
 
 func (a *Account) GetOpenAIApiKey() string {
-	if !a.IsOpenAIApiKey() {
+	if !a.IsOpenAIAPICompatible() {
 		return ""
 	}
 	return a.GetCredential("api_key")
@@ -750,6 +767,76 @@ func (a *Account) IsOpenAIOAuthPassthroughEnabled() bool {
 // IsAnthropicAPIKeyPassthroughEnabled 返回 Anthropic API Key 账号是否启用“自动透传（仅替换认证）”。
 // 字段：accounts.extra.anthropic_passthrough。
 // 字段缺失或类型不正确时，按 false（关闭）处理。
+// IsOpenAIChatCompletionsUpstreamEnabled enables forwarding this API key account to upstream /chat/completions.
+func (a *Account) IsOpenAIChatCompletionsUpstreamEnabled() bool {
+	if a == nil || !a.IsOpenAIAPICompatible() || a.Extra == nil {
+		return false
+	}
+	enabled, ok := a.Extra["openai_chat_completions_upstream"].(bool)
+	return ok && enabled
+}
+
+func (a *Account) IsOpenAIImagesViaResponsesEnabled() bool {
+	if a == nil || !a.IsOpenAIAPICompatible() || a.Extra == nil {
+		return false
+	}
+	enabled, ok := a.Extra["openai_images_via_responses"].(bool)
+	return ok && enabled
+}
+
+func (a *Account) SupportsOpenAIUpstreamEndpoint(endpoint OpenAIUpstreamEndpoint) bool {
+	switch endpoint {
+	case OpenAIUpstreamEndpointChatCompletions:
+		return a.IsOpenAIChatCompletionsUpstreamEnabled()
+	case OpenAIUpstreamEndpointImagesGenerations:
+		return a.IsOpenAI()
+	case OpenAIUpstreamEndpointResponses:
+		return true
+	default:
+		return true
+	}
+}
+
+func (a *Account) SupportsOpenAIModelForEndpoint(requestedModel string, endpoint OpenAIUpstreamEndpoint) bool {
+	if endpoint == OpenAIUpstreamEndpointImagesGenerations &&
+		strings.EqualFold(strings.TrimSpace(requestedModel), openai.ImageGenerationTestModel) {
+		if a.IsOpenAIOAuth() {
+			return true
+		}
+		if !a.IsOpenAIAPICompatible() {
+			return a.IsOpenAI()
+		}
+		mapping := a.GetModelMapping()
+		if len(mapping) == 0 {
+			return false
+		}
+		defaultModel := strings.TrimSpace(openai.ImageGenerationDefaultModel)
+		fourKModel := strings.TrimSpace(openai.ImageGeneration4KModel)
+		if _, exists := mapping[defaultModel]; exists {
+			return true
+		}
+		if _, exists := mapping[fourKModel]; exists {
+			return true
+		}
+		for pattern, target := range mapping {
+			if matchWildcard(pattern, defaultModel) {
+				return true
+			}
+			if fourKModel != "" && matchWildcard(pattern, fourKModel) {
+				return true
+			}
+			if strings.EqualFold(strings.TrimSpace(target), defaultModel) {
+				return true
+			}
+			if fourKModel != "" && strings.EqualFold(strings.TrimSpace(target), fourKModel) {
+				return true
+			}
+		}
+		return false
+	}
+	return a.IsModelSupported(requestedModel)
+}
+
 func (a *Account) IsAnthropicAPIKeyPassthroughEnabled() bool {
 	if a == nil || a.Platform != PlatformAnthropic || a.Type != AccountTypeAPIKey || a.Extra == nil {
 		return false

@@ -23,6 +23,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
 	"github.com/Wei-Shaw/sub2api/internal/util/urlvalidator"
 	"github.com/gin-gonic/gin"
+	gocache "github.com/patrickmn/go-cache"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 	"go.uber.org/zap"
@@ -32,11 +33,16 @@ const (
 	// ChatGPT internal API for OAuth accounts
 	chatgptCodexURL = "https://chatgpt.com/backend-api/codex/responses"
 	// OpenAI Platform API for API Key accounts (fallback)
-	openaiPlatformAPIURL   = "https://api.openai.com/v1/responses"
-	openaiStickySessionTTL = time.Hour // 粘性会话TTL
-	codexCLIUserAgent      = "codex_cli_rs/0.98.0"
+	openaiPlatformAPIURL                  = "https://api.openai.com/v1/responses"
+	openaiPlatformAPIChatCompletionsURL   = "https://api.openai.com/v1/chat/completions"
+	openaiPlatformAPIImagesGenerationsURL = "https://api.openai.com/v1/images/generations"
+	openaiStickySessionTTL                = time.Hour // 粘性会话TTL
+	codexCLIUserAgent                     = "codex_cli_rs/0.98.0"
 	// codex_cli_only 拒绝时单个请求头日志长度上限（字符）
 	codexCLIOnlyHeaderValueMaxBytes = 256
+	openAIImageProxyScopeImagesOnly = "images_only"
+	openAIImageProxyScopeAllOpenAI  = "all_openai"
+	openAIImageScopeDenyTTL         = 6 * time.Hour
 
 	// OpenAIParsedRequestBodyKey 缓存 handler 侧已解析的请求体，避免重复解析。
 	OpenAIParsedRequestBodyKey = "openai_parsed_request_body"
@@ -189,9 +195,11 @@ type OpenAIUsage struct {
 
 // OpenAIForwardResult represents the result of forwarding
 type OpenAIForwardResult struct {
-	RequestID string
-	Usage     OpenAIUsage
-	Model     string
+	RequestID  string
+	Usage      OpenAIUsage
+	Model      string
+	ImageCount int
+	ImageSize  string
 	// ReasoningEffort is extracted from request body (reasoning.effort) or derived from model suffix.
 	// Stored for usage records display; nil means not provided / not applicable.
 	ReasoningEffort *string
@@ -218,6 +226,7 @@ type OpenAIGatewayService struct {
 	deferredService     *DeferredService
 	openAITokenProvider *OpenAITokenProvider
 	toolCorrector       *CodexToolCorrector
+	imageDeniedCache    *gocache.Cache
 }
 
 // NewOpenAIGatewayService creates a new OpenAIGatewayService
@@ -254,6 +263,7 @@ func NewOpenAIGatewayService(
 		deferredService:     deferredService,
 		openAITokenProvider: openAITokenProvider,
 		toolCorrector:       NewCodexToolCorrector(),
+		imageDeniedCache:    gocache.New(openAIImageScopeDenyTTL, time.Hour),
 	}
 }
 
@@ -500,10 +510,21 @@ func (s *OpenAIGatewayService) GenerateSessionHash(c *gin.Context, body []byte) 
 
 // BindStickySession sets session -> account binding with standard TTL.
 func (s *OpenAIGatewayService) BindStickySession(ctx context.Context, groupID *int64, sessionHash string, accountID int64) error {
+	return s.BindStickySessionForEndpoint(ctx, groupID, sessionHash, accountID, OpenAIUpstreamEndpointResponses)
+}
+
+func (s *OpenAIGatewayService) BindStickySessionForEndpoint(ctx context.Context, groupID *int64, sessionHash string, accountID int64, endpoint OpenAIUpstreamEndpoint) error {
 	if sessionHash == "" || accountID <= 0 {
 		return nil
 	}
-	return s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), "openai:"+sessionHash, accountID, openaiStickySessionTTL)
+	return s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), openAIStickySessionCacheKey(sessionHash, endpoint), accountID, openaiStickySessionTTL)
+}
+
+func openAIStickySessionCacheKey(sessionHash string, endpoint OpenAIUpstreamEndpoint) string {
+	if endpoint == OpenAIUpstreamEndpointChatCompletions {
+		return "openai:chat_completions:" + sessionHash
+	}
+	return "openai:" + sessionHash
 }
 
 // SelectAccount selects an OpenAI account with sticky session support
@@ -519,11 +540,15 @@ func (s *OpenAIGatewayService) SelectAccountForModel(ctx context.Context, groupI
 // SelectAccountForModelWithExclusions selects an account supporting the requested model while excluding specified accounts.
 // SelectAccountForModelWithExclusions 选择支持指定模型的账号，同时排除指定的账号。
 func (s *OpenAIGatewayService) SelectAccountForModelWithExclusions(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (*Account, error) {
-	cacheKey := "openai:" + sessionHash
+	return s.SelectAccountForModelWithExclusionsForEndpoint(ctx, groupID, sessionHash, requestedModel, excludedIDs, OpenAIUpstreamEndpointResponses)
+}
+
+func (s *OpenAIGatewayService) SelectAccountForModelWithExclusionsForEndpoint(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, endpoint OpenAIUpstreamEndpoint) (*Account, error) {
+	cacheKey := openAIStickySessionCacheKey(sessionHash, endpoint)
 
 	// 1. 尝试粘性会话命中
 	// Try sticky session hit
-	if account := s.tryStickySessionHit(ctx, groupID, sessionHash, cacheKey, requestedModel, excludedIDs); account != nil {
+	if account := s.tryStickySessionHit(ctx, groupID, sessionHash, cacheKey, requestedModel, excludedIDs, endpoint); account != nil {
 		return account, nil
 	}
 
@@ -536,7 +561,7 @@ func (s *OpenAIGatewayService) SelectAccountForModelWithExclusions(ctx context.C
 
 	// 3. 按优先级 + LRU 选择最佳账号
 	// Select by priority + LRU
-	selected := s.selectBestAccount(accounts, requestedModel, excludedIDs)
+	selected := s.selectBestAccount(accounts, requestedModel, excludedIDs, endpoint)
 
 	if selected == nil {
 		if requestedModel != "" {
@@ -559,7 +584,7 @@ func (s *OpenAIGatewayService) SelectAccountForModelWithExclusions(ctx context.C
 //
 // tryStickySessionHit attempts to get account from sticky session.
 // Returns account if hit and usable; clears session and returns nil if account is unavailable.
-func (s *OpenAIGatewayService) tryStickySessionHit(ctx context.Context, groupID *int64, sessionHash, cacheKey, requestedModel string, excludedIDs map[int64]struct{}) *Account {
+func (s *OpenAIGatewayService) tryStickySessionHit(ctx context.Context, groupID *int64, sessionHash, cacheKey, requestedModel string, excludedIDs map[int64]struct{}, endpoint OpenAIUpstreamEndpoint) *Account {
 	if sessionHash == "" {
 		return nil
 	}
@@ -584,13 +609,17 @@ func (s *OpenAIGatewayService) tryStickySessionHit(ctx context.Context, groupID 
 		_ = s.cache.DeleteSessionAccountID(ctx, derefGroupID(groupID), cacheKey)
 		return nil
 	}
+	if s.isImageEndpointAccountDenied(account.ID, endpoint) {
+		_ = s.cache.DeleteSessionAccountID(ctx, derefGroupID(groupID), cacheKey)
+		return nil
+	}
 
 	// 验证账号是否可用于当前请求
 	// Verify account is usable for current request
-	if !account.IsSchedulable() || !account.IsOpenAI() {
+	if !account.IsSchedulable() || !account.IsOpenAI() || !account.SupportsOpenAIUpstreamEndpoint(endpoint) {
 		return nil
 	}
-	if requestedModel != "" && !account.IsModelSupported(requestedModel) {
+	if requestedModel != "" && !account.SupportsOpenAIModelForEndpoint(requestedModel, endpoint) {
 		return nil
 	}
 
@@ -605,7 +634,7 @@ func (s *OpenAIGatewayService) tryStickySessionHit(ctx context.Context, groupID 
 //
 // selectBestAccount selects the best account from candidates (priority + LRU).
 // Returns nil if no available account.
-func (s *OpenAIGatewayService) selectBestAccount(accounts []Account, requestedModel string, excludedIDs map[int64]struct{}) *Account {
+func (s *OpenAIGatewayService) selectBestAccount(accounts []Account, requestedModel string, excludedIDs map[int64]struct{}, endpoint OpenAIUpstreamEndpoint) *Account {
 	var selected *Account
 
 	for i := range accounts {
@@ -619,13 +648,16 @@ func (s *OpenAIGatewayService) selectBestAccount(accounts []Account, requestedMo
 
 		// 调度器快照可能暂时过时，这里重新检查可调度性和平台
 		// Scheduler snapshots can be temporarily stale; re-check schedulability and platform
-		if !acc.IsSchedulable() || !acc.IsOpenAI() {
+		if !acc.IsSchedulable() || !acc.IsOpenAI() || !acc.SupportsOpenAIUpstreamEndpoint(endpoint) {
+			continue
+		}
+		if s.isImageEndpointAccountDenied(acc.ID, endpoint) {
 			continue
 		}
 
 		// 检查模型支持
 		// Check model support
-		if requestedModel != "" && !acc.IsModelSupported(requestedModel) {
+		if requestedModel != "" && !acc.SupportsOpenAIModelForEndpoint(requestedModel, endpoint) {
 			continue
 		}
 
@@ -679,15 +711,19 @@ func (s *OpenAIGatewayService) isBetterAccount(candidate, current *Account) bool
 
 // SelectAccountWithLoadAwareness selects an account with load-awareness and wait plan.
 func (s *OpenAIGatewayService) SelectAccountWithLoadAwareness(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (*AccountSelectionResult, error) {
+	return s.SelectAccountWithLoadAwarenessForEndpoint(ctx, groupID, sessionHash, requestedModel, excludedIDs, OpenAIUpstreamEndpointResponses)
+}
+
+func (s *OpenAIGatewayService) SelectAccountWithLoadAwarenessForEndpoint(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, endpoint OpenAIUpstreamEndpoint) (*AccountSelectionResult, error) {
 	cfg := s.schedulingConfig()
 	var stickyAccountID int64
 	if sessionHash != "" && s.cache != nil {
-		if accountID, err := s.cache.GetSessionAccountID(ctx, derefGroupID(groupID), "openai:"+sessionHash); err == nil {
+		if accountID, err := s.cache.GetSessionAccountID(ctx, derefGroupID(groupID), openAIStickySessionCacheKey(sessionHash, endpoint)); err == nil {
 			stickyAccountID = accountID
 		}
 	}
 	if s.concurrencyService == nil || !cfg.LoadBatchEnabled {
-		account, err := s.SelectAccountForModelWithExclusions(ctx, groupID, sessionHash, requestedModel, excludedIDs)
+		account, err := s.SelectAccountForModelWithExclusionsForEndpoint(ctx, groupID, sessionHash, requestedModel, excludedIDs, endpoint)
 		if err != nil {
 			return nil, err
 		}
@@ -742,19 +778,23 @@ func (s *OpenAIGatewayService) SelectAccountWithLoadAwareness(ctx context.Contex
 
 	// ============ Layer 1: Sticky session ============
 	if sessionHash != "" {
-		accountID, err := s.cache.GetSessionAccountID(ctx, derefGroupID(groupID), "openai:"+sessionHash)
+		cacheKey := openAIStickySessionCacheKey(sessionHash, endpoint)
+		accountID, err := s.cache.GetSessionAccountID(ctx, derefGroupID(groupID), cacheKey)
 		if err == nil && accountID > 0 && !isExcluded(accountID) {
 			account, err := s.getSchedulableAccount(ctx, accountID)
 			if err == nil {
 				clearSticky := shouldClearStickySession(account, requestedModel)
-				if clearSticky {
-					_ = s.cache.DeleteSessionAccountID(ctx, derefGroupID(groupID), "openai:"+sessionHash)
+				if !clearSticky && s.isImageEndpointAccountDenied(account.ID, endpoint) {
+					clearSticky = true
 				}
-				if !clearSticky && account.IsSchedulable() && account.IsOpenAI() &&
-					(requestedModel == "" || account.IsModelSupported(requestedModel)) {
+				if clearSticky {
+					_ = s.cache.DeleteSessionAccountID(ctx, derefGroupID(groupID), cacheKey)
+				}
+				if !clearSticky && account.IsSchedulable() && account.IsOpenAI() && account.SupportsOpenAIUpstreamEndpoint(endpoint) &&
+					(requestedModel == "" || account.SupportsOpenAIModelForEndpoint(requestedModel, endpoint)) {
 					result, err := s.tryAcquireAccountSlot(ctx, accountID, account.Concurrency)
 					if err == nil && result.Acquired {
-						_ = s.cache.RefreshSessionTTL(ctx, derefGroupID(groupID), "openai:"+sessionHash, openaiStickySessionTTL)
+						_ = s.cache.RefreshSessionTTL(ctx, derefGroupID(groupID), cacheKey, openaiStickySessionTTL)
 						return &AccountSelectionResult{
 							Account:     account,
 							Acquired:    true,
@@ -789,10 +829,13 @@ func (s *OpenAIGatewayService) SelectAccountWithLoadAwareness(ctx context.Contex
 		// Scheduler snapshots can be temporarily stale (bucket rebuild is throttled);
 		// re-check schedulability here so recently rate-limited/overloaded accounts
 		// are not selected again before the bucket is rebuilt.
-		if !acc.IsSchedulable() {
+		if !acc.IsSchedulable() || !acc.SupportsOpenAIUpstreamEndpoint(endpoint) {
 			continue
 		}
-		if requestedModel != "" && !acc.IsModelSupported(requestedModel) {
+		if s.isImageEndpointAccountDenied(acc.ID, endpoint) {
+			continue
+		}
+		if requestedModel != "" && !acc.SupportsOpenAIModelForEndpoint(requestedModel, endpoint) {
 			continue
 		}
 		candidates = append(candidates, acc)
@@ -818,7 +861,7 @@ func (s *OpenAIGatewayService) SelectAccountWithLoadAwareness(ctx context.Contex
 			result, err := s.tryAcquireAccountSlot(ctx, acc.ID, acc.Concurrency)
 			if err == nil && result.Acquired {
 				if sessionHash != "" {
-					_ = s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), "openai:"+sessionHash, acc.ID, openaiStickySessionTTL)
+					_ = s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), openAIStickySessionCacheKey(sessionHash, endpoint), acc.ID, openaiStickySessionTTL)
 				}
 				return &AccountSelectionResult{
 					Account:     acc,
@@ -868,7 +911,7 @@ func (s *OpenAIGatewayService) SelectAccountWithLoadAwareness(ctx context.Contex
 				result, err := s.tryAcquireAccountSlot(ctx, item.account.ID, item.account.Concurrency)
 				if err == nil && result.Acquired {
 					if sessionHash != "" {
-						_ = s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), "openai:"+sessionHash, item.account.ID, openaiStickySessionTTL)
+						_ = s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), openAIStickySessionCacheKey(sessionHash, endpoint), item.account.ID, openaiStickySessionTTL)
 					}
 					return &AccountSelectionResult{
 						Account:     item.account,
@@ -945,6 +988,43 @@ func (s *OpenAIGatewayService) schedulingConfig() config.GatewaySchedulingConfig
 	}
 }
 
+func (s *OpenAIGatewayService) isImageEndpointAccountDenied(accountID int64, endpoint OpenAIUpstreamEndpoint) bool {
+	if s == nil || endpoint != OpenAIUpstreamEndpointImagesGenerations || accountID <= 0 {
+		return false
+	}
+	cache := s.ensureImageDeniedCache()
+	if cache == nil {
+		return false
+	}
+	_, found := cache.Get(s.openAIImageDeniedCacheKey(accountID))
+	return found
+}
+
+func (s *OpenAIGatewayService) markImageEndpointAccountDenied(accountID int64) {
+	if s == nil || accountID <= 0 {
+		return
+	}
+	cache := s.ensureImageDeniedCache()
+	if cache == nil {
+		return
+	}
+	cache.Set(s.openAIImageDeniedCacheKey(accountID), true, gocache.DefaultExpiration)
+}
+
+func (s *OpenAIGatewayService) ensureImageDeniedCache() *gocache.Cache {
+	if s == nil {
+		return nil
+	}
+	if s.imageDeniedCache == nil {
+		s.imageDeniedCache = gocache.New(openAIImageScopeDenyTTL, time.Hour)
+	}
+	return s.imageDeniedCache
+}
+
+func (s *OpenAIGatewayService) openAIImageDeniedCacheKey(accountID int64) string {
+	return fmt.Sprintf("openai:image_scope_denied:%d", accountID)
+}
+
 // GetAccessToken gets the access token for an OpenAI account
 func (s *OpenAIGatewayService) GetAccessToken(ctx context.Context, account *Account) (string, string, error) {
 	switch account.Type {
@@ -963,7 +1043,7 @@ func (s *OpenAIGatewayService) GetAccessToken(ctx context.Context, account *Acco
 			return "", "", errors.New("access_token not found in credentials")
 		}
 		return accessToken, "oauth", nil
-	case AccountTypeAPIKey:
+	case AccountTypeAPIKey, AccountTypeUpstream:
 		apiKey := account.GetOpenAIApiKey()
 		if apiKey == "" {
 			return "", "", errors.New("api_key not found in credentials")
@@ -985,7 +1065,27 @@ func (s *OpenAIGatewayService) shouldFailoverUpstreamError(statusCode int) bool 
 
 func (s *OpenAIGatewayService) handleFailoverSideEffects(ctx context.Context, resp *http.Response, account *Account) {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if account != nil && s.shouldSkipGlobalDisableForImageScope(resp.StatusCode, body) {
+		s.markImageEndpointAccountDenied(account.ID)
+		return
+	}
 	s.rateLimitService.HandleUpstreamError(ctx, account, resp.StatusCode, resp.Header, body)
+}
+
+func (s *OpenAIGatewayService) shouldSkipGlobalDisableForImageScope(statusCode int, body []byte) bool {
+	return isOpenAIImageScopeDeniedError(statusCode, body)
+}
+
+func isOpenAIImageScopeDeniedError(statusCode int, body []byte) bool {
+	if statusCode != http.StatusUnauthorized && statusCode != http.StatusForbidden {
+		return false
+	}
+	text := strings.ToLower(strings.TrimSpace(string(body)))
+	if strings.Contains(text, "api.model.images.request") {
+		return true
+	}
+	errMsg := strings.ToLower(strings.TrimSpace(gjson.GetBytes(body, "error.message").String()))
+	return strings.Contains(errMsg, "api.model.images.request")
 }
 
 // Forward forwards request to OpenAI API
@@ -1008,6 +1108,10 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	originalBody := body
 	reqModel, reqStream, promptCacheKey := extractOpenAIRequestMetaFromBody(body)
 	originalModel := reqModel
+
+	if account.IsOpenAIChatCompletionsUpstreamEnabled() {
+		return s.forwardResponsesViaChatCompletions(ctx, c, account, body, startTime)
+	}
 
 	isCodexCLI := openai.IsCodexCLIRequest(c.GetHeader("User-Agent")) || (s.cfg != nil && s.cfg.Gateway.ForceCodexCLI)
 	passthroughEnabled := account.IsOpenAIPassthroughEnabled()
@@ -1095,7 +1199,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			case PlatformOpenAI:
 				// For OpenAI API Key, remove max_output_tokens (not supported)
 				// For OpenAI OAuth (Responses API), keep it (supported)
-				if account.Type == AccountTypeAPIKey {
+				if account.Type == AccountTypeAPIKey || account.Type == AccountTypeUpstream {
 					delete(reqBody, "max_output_tokens")
 					bodyModified = true
 				}
@@ -1119,7 +1223,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 
 		// Also handle max_completion_tokens (similar logic)
 		if _, hasMaxCompletionTokens := reqBody["max_completion_tokens"]; hasMaxCompletionTokens {
-			if account.Type == AccountTypeAPIKey || account.Platform != PlatformOpenAI {
+			if account.Type == AccountTypeAPIKey || account.Type == AccountTypeUpstream || account.Platform != PlatformOpenAI {
 				delete(reqBody, "max_completion_tokens")
 				bodyModified = true
 			}
@@ -1218,7 +1322,11 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				Detail:             upstreamDetail,
 			})
 
-			s.handleFailoverSideEffects(ctx, resp, account)
+			if s.shouldSkipGlobalDisableForImageScope(resp.StatusCode, respBody) {
+				s.markImageEndpointAccountDenied(account.ID)
+			} else {
+				s.handleFailoverSideEffects(ctx, resp, account)
+			}
 			return nil, &UpstreamFailoverError{StatusCode: resp.StatusCode, ResponseBody: respBody}
 		}
 		return s.handleErrorResponse(ctx, resp, c, account, body)
@@ -1263,6 +1371,1320 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		Duration:        time.Since(startTime),
 		FirstTokenMs:    firstTokenMs,
 	}, nil
+}
+
+func (s *OpenAIGatewayService) ForwardChatCompletions(ctx context.Context, c *gin.Context, account *Account, body []byte) (*OpenAIForwardResult, error) {
+	startTime := time.Now()
+
+	if account == nil || !account.IsOpenAIChatCompletionsUpstreamEnabled() {
+		if c != nil {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": gin.H{
+					"type":    "invalid_request_error",
+					"message": "Unsupported legacy protocol: /v1/chat/completions is not enabled for this account. Please use /v1/responses.",
+				},
+			})
+		}
+		return nil, errors.New("openai chat completions upstream is not enabled for account")
+	}
+
+	restrictionResult := s.detectCodexClientRestriction(c, account)
+	apiKeyID := getAPIKeyIDFromContext(c)
+	logCodexCLIOnlyDetection(ctx, c, account, apiKeyID, restrictionResult, body)
+	if restrictionResult.Enabled && !restrictionResult.Matched {
+		c.JSON(http.StatusForbidden, gin.H{
+			"error": gin.H{
+				"type":    "forbidden_error",
+				"message": "This account only allows Codex official clients",
+			},
+		})
+		return nil, errors.New("codex_cli_only restriction: only codex official clients are allowed")
+	}
+
+	reqModel, reqStream, _ := extractOpenAIRequestMetaFromBody(body)
+	originalModel := reqModel
+	reqBody, err := getOpenAIRequestBodyMap(c, body)
+	if err != nil {
+		return nil, err
+	}
+	if v, ok := reqBody["model"].(string); ok {
+		reqModel = v
+		originalModel = reqModel
+	}
+	if v, ok := reqBody["stream"].(bool); ok {
+		reqStream = v
+	}
+
+	bodyModified := false
+	mappedModel := account.GetMappedModel(reqModel)
+	if mappedModel != reqModel {
+		logger.LegacyPrintf("service.openai_gateway", "[OpenAI ChatCompletions] Model mapping applied: %s -> %s (account: %s)", reqModel, mappedModel, account.Name)
+		reqBody["model"] = mappedModel
+		bodyModified = true
+	}
+	if bodyModified {
+		body, err = json.Marshal(reqBody)
+		if err != nil {
+			return nil, fmt.Errorf("serialize request body: %w", err)
+		}
+	}
+
+	token, _, err := s.GetAccessToken(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+
+	upstreamReq, err := s.buildUpstreamRequestOpenAIChatCompletions(ctx, c, account, body, token)
+	if err != nil {
+		return nil, err
+	}
+
+	proxyURL := ""
+	if account.ProxyID != nil && account.Proxy != nil {
+		proxyURL = account.Proxy.URL()
+	}
+
+	setOpsUpstreamRequestBody(c, body)
+	if c != nil {
+		c.Set("openai_chat_completions_upstream", true)
+	}
+
+	upstreamStart := time.Now()
+	resp, err := s.httpUpstream.Do(upstreamReq, proxyURL, account.ID, account.Concurrency)
+	SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
+	if err != nil {
+		safeErr := sanitizeUpstreamErrorMessage(err.Error())
+		setOpsUpstreamError(c, 0, safeErr, "")
+		appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+			Platform:           account.Platform,
+			AccountID:          account.ID,
+			AccountName:        account.Name,
+			UpstreamStatusCode: 0,
+			Passthrough:        true,
+			Kind:               "request_error",
+			Message:            safeErr,
+		})
+		c.JSON(http.StatusBadGateway, gin.H{
+			"error": gin.H{
+				"type":    "upstream_error",
+				"message": "Upstream request failed",
+			},
+		})
+		return nil, fmt.Errorf("upstream request failed: %s", safeErr)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode >= 400 {
+		return nil, s.handleErrorResponsePassthrough(ctx, resp, c, account, body)
+	}
+
+	var usage *OpenAIUsage
+	var firstTokenMs *int
+	if reqStream {
+		streamResult, err := s.handleStreamingChatCompletionsResponse(ctx, resp, c, account, startTime, originalModel, mappedModel)
+		if err != nil {
+			return nil, err
+		}
+		usage = streamResult.usage
+		firstTokenMs = streamResult.firstTokenMs
+	} else {
+		usage, err = s.handleNonStreamingChatCompletionsResponse(ctx, resp, c, originalModel, mappedModel)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if usage == nil {
+		usage = &OpenAIUsage{}
+	}
+
+	return &OpenAIForwardResult{
+		RequestID:       resp.Header.Get("x-request-id"),
+		Usage:           *usage,
+		Model:           originalModel,
+		ReasoningEffort: extractOpenAIReasoningEffort(reqBody, originalModel),
+		Stream:          reqStream,
+		Duration:        time.Since(startTime),
+		FirstTokenMs:    firstTokenMs,
+	}, nil
+}
+
+func (s *OpenAIGatewayService) ForwardImagesGenerations(ctx context.Context, c *gin.Context, account *Account, body []byte) (*OpenAIForwardResult, error) {
+	startTime := time.Now()
+
+	if account == nil || !account.IsOpenAI() {
+		if c != nil {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": gin.H{
+					"type":    "invalid_request_error",
+					"message": "Unsupported endpoint: /v1/images/generations requires an OpenAI account.",
+				},
+			})
+		}
+		return nil, errors.New("openai images generations upstream requires an OpenAI account")
+	}
+
+	reqModel, _, _ := extractOpenAIRequestMetaFromBody(body)
+	originalModel := reqModel
+	reqBody, err := getOpenAIRequestBodyMap(c, body)
+	if err != nil {
+		return nil, err
+	}
+	if v, ok := reqBody["model"].(string); ok {
+		reqModel = v
+		originalModel = reqModel
+	}
+
+	bodyModified := false
+	mappedModel := account.GetMappedModel(reqModel)
+	if strings.EqualFold(strings.TrimSpace(reqModel), openai.ImageGenerationTestModel) &&
+		strings.EqualFold(strings.TrimSpace(mappedModel), reqModel) {
+		mappedModel = openai.ImageGenerationDefaultModel
+	}
+	if strings.EqualFold(strings.TrimSpace(reqModel), openai.ImageGenerationTestModel) &&
+		(strings.EqualFold(strings.TrimSpace(mappedModel), "gpt-image-1.5") ||
+			strings.EqualFold(strings.TrimSpace(mappedModel), "gpt-5.5")) {
+		mappedModel = openai.ImageGenerationDefaultModel
+	}
+	if isOpenAIImageGeneration4KRequest(reqBody) && isOpenAIImageGenerationAliasOrDefault(reqModel, mappedModel) {
+		mappedModel = openai.ImageGeneration4KModel
+	}
+	if mappedModel != reqModel {
+		logger.LegacyPrintf("service.openai_gateway", "[OpenAI Images] Model mapping applied: %s -> %s (account: %s)", reqModel, mappedModel, account.Name)
+		reqBody["model"] = mappedModel
+		bodyModified = true
+	}
+	if bodyModified {
+		body, err = json.Marshal(reqBody)
+		if err != nil {
+			return nil, fmt.Errorf("serialize request body: %w", err)
+		}
+	}
+	if account.IsOpenAIImagesViaResponsesEnabled() {
+		return s.forwardImagesGenerationsViaResponses(ctx, c, account, reqBody, originalModel, mappedModel, startTime)
+	}
+
+	token, _, err := s.GetAccessToken(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+
+	upstreamReq, err := s.buildUpstreamRequestOpenAIImagesGenerations(ctx, c, account, body, token)
+	if err != nil {
+		return nil, err
+	}
+
+	proxyURL := s.getOpenAIImagesProxyURL(account)
+
+	setOpsUpstreamRequestBody(c, body)
+	if c != nil {
+		c.Set("openai_images_generations_upstream", true)
+	}
+
+	upstreamStart := time.Now()
+	resp, err := s.httpUpstream.Do(upstreamReq, proxyURL, account.ID, account.Concurrency)
+	SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
+	if err != nil {
+		safeErr := sanitizeUpstreamErrorMessage(err.Error())
+		setOpsUpstreamError(c, 0, safeErr, "")
+		appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+			Platform:           account.Platform,
+			AccountID:          account.ID,
+			AccountName:        account.Name,
+			UpstreamStatusCode: 0,
+			Passthrough:        true,
+			Kind:               "request_error",
+			Message:            safeErr,
+		})
+		logger.LegacyPrintf("service.openai_gateway",
+			"[OpenAI Images] upstream_error account_id=%d account_name=%q model_in=%q model_out=%q upstream_status=0 reason=%q",
+			account.ID, account.Name, originalModel, mappedModel, safeErr)
+		return nil, &UpstreamFailoverError{StatusCode: http.StatusBadGateway, ResponseBody: []byte(safeErr)}
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode >= 400 {
+		if s.shouldFailoverUpstreamError(resp.StatusCode) {
+			respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+			_ = resp.Body.Close()
+			resp.Body = io.NopCloser(bytes.NewReader(respBody))
+
+			upstreamMsg := strings.TrimSpace(extractUpstreamErrorMessage(respBody))
+			upstreamMsg = sanitizeUpstreamErrorMessage(upstreamMsg)
+			upstreamDetail := ""
+			if s.cfg != nil && s.cfg.Gateway.LogUpstreamErrorBody {
+				maxBytes := s.cfg.Gateway.LogUpstreamErrorBodyMaxBytes
+				if maxBytes <= 0 {
+					maxBytes = 2048
+				}
+				upstreamDetail = truncateString(string(respBody), maxBytes)
+			}
+			appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+				Platform:           account.Platform,
+				AccountID:          account.ID,
+				AccountName:        account.Name,
+				UpstreamStatusCode: resp.StatusCode,
+				UpstreamRequestID:  resp.Header.Get("x-request-id"),
+				Kind:               "failover",
+				Message:            upstreamMsg,
+				Detail:             upstreamDetail,
+			})
+			logger.LegacyPrintf("service.openai_gateway",
+				"[OpenAI Images] upstream_error account_id=%d account_name=%q model_in=%q model_out=%q upstream_status=%d upstream_request_id=%q msg=%q",
+				account.ID, account.Name, originalModel, mappedModel, resp.StatusCode, resp.Header.Get("x-request-id"), upstreamMsg)
+
+			s.handleFailoverSideEffects(ctx, resp, account)
+			return nil, &UpstreamFailoverError{StatusCode: resp.StatusCode, ResponseBody: respBody}
+		}
+		return nil, s.handleErrorResponsePassthrough(ctx, resp, c, account, body)
+	}
+
+	usage, err := s.handleNonStreamingResponsePassthrough(ctx, resp, c)
+	if err != nil {
+		return nil, err
+	}
+	if usage == nil {
+		usage = &OpenAIUsage{}
+	}
+
+	return &OpenAIForwardResult{
+		RequestID:  resp.Header.Get("x-request-id"),
+		Usage:      *usage,
+		Model:      originalModel,
+		ImageCount: openAIImageGenerationCount(reqBody),
+		ImageSize:  openAIImageGenerationBillingSize(reqBody),
+		Stream:     false,
+		Duration:   time.Since(startTime),
+	}, nil
+}
+
+func (s *OpenAIGatewayService) forwardImagesGenerationsViaResponses(
+	ctx context.Context,
+	c *gin.Context,
+	account *Account,
+	reqBody map[string]any,
+	originalModel string,
+	mappedModel string,
+	startTime time.Time,
+) (*OpenAIForwardResult, error) {
+	responsesBody, err := buildOpenAIImagesViaResponsesBody(account, reqBody)
+	if err != nil {
+		if c != nil {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": gin.H{
+					"type":    "invalid_request_error",
+					"message": err.Error(),
+				},
+			})
+		}
+		return nil, err
+	}
+
+	token, _, err := s.GetAccessToken(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+
+	upstreamReq, err := s.buildUpstreamRequestOpenAIImagesViaResponses(ctx, c, account, responsesBody, token)
+	if err != nil {
+		return nil, err
+	}
+
+	proxyURL := s.getOpenAIImagesProxyURL(account)
+	setOpsUpstreamRequestBody(c, responsesBody)
+	if c != nil {
+		c.Set("openai_images_generations_upstream", true)
+		c.Set("openai_images_via_responses", true)
+	}
+
+	upstreamStart := time.Now()
+	resp, err := s.httpUpstream.Do(upstreamReq, proxyURL, account.ID, account.Concurrency)
+	SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
+	if err != nil {
+		safeErr := sanitizeUpstreamErrorMessage(err.Error())
+		setOpsUpstreamError(c, 0, safeErr, "")
+		appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+			Platform:           account.Platform,
+			AccountID:          account.ID,
+			AccountName:        account.Name,
+			UpstreamStatusCode: 0,
+			Passthrough:        true,
+			Kind:               "request_error",
+			Message:            safeErr,
+		})
+		logger.LegacyPrintf("service.openai_gateway",
+			"[OpenAI Images via Responses] upstream_error account_id=%d account_name=%q model_in=%q model_out=%q upstream_status=0 reason=%q",
+			account.ID, account.Name, originalModel, mappedModel, safeErr)
+		return nil, &UpstreamFailoverError{StatusCode: http.StatusBadGateway, ResponseBody: []byte(safeErr)}
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode >= 400 {
+		if s.shouldFailoverUpstreamError(resp.StatusCode) {
+			respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+			_ = resp.Body.Close()
+			resp.Body = io.NopCloser(bytes.NewReader(respBody))
+
+			upstreamMsg := strings.TrimSpace(extractUpstreamErrorMessage(respBody))
+			upstreamMsg = sanitizeUpstreamErrorMessage(upstreamMsg)
+			upstreamDetail := ""
+			if s.cfg != nil && s.cfg.Gateway.LogUpstreamErrorBody {
+				maxBytes := s.cfg.Gateway.LogUpstreamErrorBodyMaxBytes
+				if maxBytes <= 0 {
+					maxBytes = 2048
+				}
+				upstreamDetail = truncateString(string(respBody), maxBytes)
+			}
+			appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+				Platform:           account.Platform,
+				AccountID:          account.ID,
+				AccountName:        account.Name,
+				UpstreamStatusCode: resp.StatusCode,
+				UpstreamRequestID:  resp.Header.Get("x-request-id"),
+				Kind:               "failover",
+				Message:            upstreamMsg,
+				Detail:             upstreamDetail,
+			})
+			logger.LegacyPrintf("service.openai_gateway",
+				"[OpenAI Images via Responses] upstream_error account_id=%d account_name=%q model_in=%q model_out=%q upstream_status=%d upstream_request_id=%q msg=%q",
+				account.ID, account.Name, originalModel, mappedModel, resp.StatusCode, resp.Header.Get("x-request-id"), upstreamMsg)
+
+			s.handleFailoverSideEffects(ctx, resp, account)
+			return nil, &UpstreamFailoverError{StatusCode: resp.StatusCode, ResponseBody: respBody}
+		}
+		return nil, s.handleErrorResponsePassthrough(ctx, resp, c, account, responsesBody)
+	}
+
+	usage, err := s.handleImagesViaResponsesBody(resp, c, originalModel)
+	if err != nil {
+		return nil, err
+	}
+	if usage == nil {
+		usage = &OpenAIUsage{}
+	}
+
+	return &OpenAIForwardResult{
+		RequestID:  resp.Header.Get("x-request-id"),
+		Usage:      *usage,
+		Model:      originalModel,
+		ImageCount: openAIImageGenerationCount(reqBody),
+		ImageSize:  openAIImageGenerationBillingSize(reqBody),
+		Stream:     false,
+		Duration:   time.Since(startTime),
+	}, nil
+}
+
+func buildOpenAIImagesViaResponsesBody(account *Account, reqBody map[string]any) ([]byte, error) {
+	if reqBody == nil {
+		return nil, errors.New("request body is required")
+	}
+
+	prompt := strings.TrimSpace(stringMapField(reqBody, "prompt"))
+	if prompt == "" {
+		prompt = strings.TrimSpace(stringMapField(reqBody, "input"))
+	}
+	if prompt == "" {
+		return nil, errors.New("prompt is required")
+	}
+
+	model := "gpt-5.5"
+	if account != nil {
+		if mapped := strings.TrimSpace(account.GetMappedModel(model)); mapped != "" {
+			model = mapped
+		}
+	}
+
+	imageTool := map[string]any{"type": "image_generation"}
+	for _, key := range []string{"size", "quality", "background", "moderation", "output_format", "output_compression"} {
+		copyMapField(imageTool, reqBody, key)
+	}
+	if _, ok := imageTool["size"]; !ok {
+		for _, key := range []string{"image_size", "resolution"} {
+			if value, exists := reqBody[key]; exists && value != nil {
+				imageTool["size"] = value
+				break
+			}
+		}
+	}
+
+	responsesReq := map[string]any{
+		"model":  model,
+		"input":  prompt,
+		"tools":  []any{imageTool},
+		"stream": true,
+	}
+	for _, key := range []string{"instructions", "user", "metadata"} {
+		copyMapField(responsesReq, reqBody, key)
+	}
+
+	body, err := json.Marshal(responsesReq)
+	if err != nil {
+		return nil, fmt.Errorf("serialize responses image request: %w", err)
+	}
+	return body, nil
+}
+
+func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIImagesViaResponses(
+	ctx context.Context,
+	c *gin.Context,
+	account *Account,
+	body []byte,
+	token string,
+) (*http.Request, error) {
+	if account == nil || !account.IsOpenAIAPICompatible() {
+		return nil, errors.New("openai images via responses requires an API key/upstream OpenAI account")
+	}
+	req, err := s.buildUpstreamRequestOpenAIPassthrough(ctx, c, account, body, token)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("accept", "text/event-stream")
+	req.Header.Set("content-type", "application/json")
+	return req, nil
+}
+
+func (s *OpenAIGatewayService) handleImagesViaResponsesBody(resp *http.Response, c *gin.Context, originalModel string) (*OpenAIUsage, error) {
+	writeOpenAIPassthroughResponseHeaders(c.Writer.Header(), resp.Header, s.cfg)
+
+	usage := &OpenAIUsage{}
+	imageB64 := ""
+	sawDataLine := false
+	rawJSON := strings.Builder{}
+
+	scanner := bufio.NewScanner(resp.Body)
+	maxLineSize := defaultMaxLineSize
+	if s.cfg != nil && s.cfg.Gateway.MaxLineSize > 0 {
+		maxLineSize = s.cfg.Gateway.MaxLineSize
+	}
+	scanBuf := getSSEScannerBuf64K()
+	scanner.Buffer(scanBuf[:0], maxLineSize)
+	defer putSSEScannerBuf64K(scanBuf)
+
+	for scanner.Scan() {
+		line := scanner.Text()
+		if data, ok := extractOpenAISSEDataLine(line); ok {
+			sawDataLine = true
+			data = strings.TrimSpace(data)
+			if data == "" || data == "[DONE]" {
+				continue
+			}
+			s.parseSSEUsage(data, usage)
+			if candidate := extractImageB64FromResponsesPayload(data); candidate != "" {
+				imageB64 = candidate
+			}
+			continue
+		}
+		if !sawDataLine && strings.TrimSpace(line) != "" {
+			rawJSON.WriteString(line)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		if errors.Is(err, bufio.ErrTooLong) {
+			setOpsUpstreamError(c, http.StatusBadGateway, "upstream response too large", "")
+			c.JSON(http.StatusBadGateway, gin.H{
+				"error": gin.H{
+					"type":    "upstream_error",
+					"message": "Upstream response too large",
+				},
+			})
+			return usage, err
+		}
+		setOpsUpstreamError(c, http.StatusBadGateway, "stream read error", "")
+		c.JSON(http.StatusBadGateway, gin.H{
+			"error": gin.H{
+				"type":    "upstream_error",
+				"message": "Upstream response read failed",
+			},
+		})
+		return usage, fmt.Errorf("stream read error: %w", err)
+	}
+
+	if imageB64 == "" && rawJSON.Len() > 0 {
+		payload := strings.TrimSpace(rawJSON.String())
+		imageB64 = extractImageB64FromResponsesPayload(payload)
+		if parsedUsage := s.parseSSEUsageFromBody(payload); parsedUsage != nil {
+			usage = parsedUsage
+		}
+	}
+	if imageB64 == "" {
+		setOpsUpstreamError(c, http.StatusBadGateway, "image data missing from upstream response", "")
+		c.JSON(http.StatusBadGateway, gin.H{
+			"error": gin.H{
+				"type":    "upstream_error",
+				"message": "Image data missing from upstream response",
+			},
+		})
+		return usage, errors.New("image data missing from upstream response")
+	}
+
+	responseBody, err := json.Marshal(map[string]any{
+		"created": time.Now().Unix(),
+		"data": []map[string]any{
+			{"b64_json": imageB64},
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("serialize images response: %w", err)
+	}
+	if originalModel != "" {
+		c.Header("x-openai-mapped-model", originalModel)
+	}
+	c.Data(http.StatusOK, "application/json", responseBody)
+	return usage, nil
+}
+
+func extractImageB64FromResponsesPayload(payload string) string {
+	payload = strings.TrimSpace(payload)
+	if payload == "" || payload == "[DONE]" {
+		return ""
+	}
+	for _, path := range []string{
+		"partial_image_b64",
+		"b64_json",
+		"image.b64_json",
+		"delta.b64_json",
+		"item.b64_json",
+		"output.b64_json",
+		"result",
+		"item.result",
+		"delta.result",
+		"output.result",
+	} {
+		if value := strings.TrimSpace(gjson.Get(payload, path).String()); value != "" {
+			return value
+		}
+	}
+	if output := gjson.Get(payload, "response.output"); output.IsArray() {
+		for _, item := range output.Array() {
+			for _, path := range []string{"result", "b64_json", "image.b64_json"} {
+				if value := strings.TrimSpace(item.Get(path).String()); value != "" {
+					return value
+				}
+			}
+		}
+	}
+	if data := gjson.Get(payload, "data"); data.IsArray() {
+		for _, item := range data.Array() {
+			if value := strings.TrimSpace(item.Get("b64_json").String()); value != "" {
+				return value
+			}
+		}
+	}
+	return ""
+}
+
+func (s *OpenAIGatewayService) getOpenAIImagesProxyURL(account *Account) string {
+	if account != nil && account.ProxyID != nil && account.Proxy != nil {
+		if proxyURL := strings.TrimSpace(account.Proxy.URL()); proxyURL != "" {
+			return proxyURL
+		}
+	}
+	if s == nil || s.cfg == nil {
+		return ""
+	}
+	proxyURL := strings.TrimSpace(s.cfg.Gateway.OpenAIImageProxyURL)
+	if proxyURL == "" || account == nil {
+		return ""
+	}
+	scope := strings.ToLower(strings.TrimSpace(s.cfg.Gateway.OpenAIImageProxyScope))
+	switch scope {
+	case "", openAIImageProxyScopeImagesOnly:
+		if account.IsOpenAIOAuth() {
+			return ""
+		}
+		return proxyURL
+	case openAIImageProxyScopeAllOpenAI:
+		return proxyURL
+	default:
+		if account.IsOpenAIOAuth() {
+			return ""
+		}
+		return proxyURL
+	}
+}
+
+func (s *OpenAIGatewayService) forwardResponsesViaChatCompletions(ctx context.Context, c *gin.Context, account *Account, body []byte, startTime time.Time) (*OpenAIForwardResult, error) {
+	reqBody, err := getOpenAIRequestBodyMap(c, body)
+	if err != nil {
+		return nil, err
+	}
+
+	chatBody, originalModel, mappedModel, reqStream, err := buildChatCompletionsBodyFromResponses(account, reqBody)
+	if err != nil {
+		if c != nil {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": gin.H{
+					"type":    "invalid_request_error",
+					"message": err.Error(),
+				},
+			})
+		}
+		return nil, err
+	}
+
+	token, _, err := s.GetAccessToken(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+
+	upstreamReq, err := s.buildUpstreamRequestOpenAIChatCompletions(ctx, c, account, chatBody, token)
+	if err != nil {
+		return nil, err
+	}
+
+	proxyURL := ""
+	if account.ProxyID != nil && account.Proxy != nil {
+		proxyURL = account.Proxy.URL()
+	}
+
+	setOpsUpstreamRequestBody(c, chatBody)
+	if c != nil {
+		c.Set("openai_chat_completions_upstream", true)
+		c.Set("openai_responses_via_chat_completions", true)
+	}
+
+	upstreamStart := time.Now()
+	resp, err := s.httpUpstream.Do(upstreamReq, proxyURL, account.ID, account.Concurrency)
+	SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
+	if err != nil {
+		safeErr := sanitizeUpstreamErrorMessage(err.Error())
+		setOpsUpstreamError(c, 0, safeErr, "")
+		appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+			Platform:           account.Platform,
+			AccountID:          account.ID,
+			AccountName:        account.Name,
+			UpstreamStatusCode: 0,
+			Passthrough:        true,
+			Kind:               "request_error",
+			Message:            safeErr,
+		})
+		if c != nil {
+			c.JSON(http.StatusBadGateway, gin.H{
+				"error": gin.H{
+					"type":    "upstream_error",
+					"message": "Upstream request failed",
+				},
+			})
+		}
+		return nil, fmt.Errorf("upstream request failed: %s", safeErr)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode >= 400 {
+		return nil, s.handleErrorResponsePassthrough(ctx, resp, c, account, chatBody)
+	}
+
+	var usage *OpenAIUsage
+	var firstTokenMs *int
+	if reqStream {
+		streamResult, err := s.handleStreamingChatCompletionsAsResponses(ctx, resp, c, account, startTime, originalModel, mappedModel)
+		if err != nil {
+			return nil, err
+		}
+		usage = streamResult.usage
+		firstTokenMs = streamResult.firstTokenMs
+	} else {
+		usage, err = s.handleNonStreamingChatCompletionsAsResponses(ctx, resp, c, originalModel, mappedModel)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if usage == nil {
+		usage = &OpenAIUsage{}
+	}
+
+	return &OpenAIForwardResult{
+		RequestID:       resp.Header.Get("x-request-id"),
+		Usage:           *usage,
+		Model:           originalModel,
+		ReasoningEffort: extractOpenAIReasoningEffort(reqBody, originalModel),
+		Stream:          reqStream,
+		Duration:        time.Since(startTime),
+		FirstTokenMs:    firstTokenMs,
+	}, nil
+}
+
+func buildChatCompletionsBodyFromResponses(account *Account, reqBody map[string]any) ([]byte, string, string, bool, error) {
+	if reqBody == nil {
+		return nil, "", "", false, errors.New("request body is required")
+	}
+
+	reqModel, _ := reqBody["model"].(string)
+	reqModel = strings.TrimSpace(reqModel)
+	if reqModel == "" {
+		return nil, "", "", false, errors.New("model is required")
+	}
+	mappedModel := account.GetMappedModel(reqModel)
+	if mappedModel == "" {
+		mappedModel = reqModel
+	}
+
+	messages := responsesRequestMessages(reqBody)
+	if len(messages) == 0 {
+		return nil, reqModel, mappedModel, false, errors.New("input is required")
+	}
+
+	chatReq := map[string]any{
+		"model":    mappedModel,
+		"messages": messages,
+	}
+	reqStream := false
+	if stream, ok := reqBody["stream"].(bool); ok {
+		reqStream = stream
+		chatReq["stream"] = stream
+	}
+	if reqStream {
+		if _, ok := reqBody["stream_options"]; ok {
+			chatReq["stream_options"] = reqBody["stream_options"]
+		} else {
+			chatReq["stream_options"] = map[string]any{"include_usage": true}
+		}
+	}
+
+	copyOpenAIChatField(chatReq, reqBody, "temperature")
+	copyOpenAIChatField(chatReq, reqBody, "top_p")
+	copyOpenAIChatField(chatReq, reqBody, "presence_penalty")
+	copyOpenAIChatField(chatReq, reqBody, "frequency_penalty")
+	copyOpenAIChatField(chatReq, reqBody, "stop")
+	copyOpenAIChatField(chatReq, reqBody, "user")
+	copyOpenAIChatField(chatReq, reqBody, "metadata")
+	chatTools := responsesToolsToChatCompletionsTools(reqBody["tools"])
+	if len(chatTools) > 0 {
+		chatReq["tools"] = chatTools
+		if toolChoice, ok := responsesToolChoiceToChatCompletions(reqBody["tool_choice"], chatTools); ok {
+			chatReq["tool_choice"] = toolChoice
+		}
+		copyOpenAIChatField(chatReq, reqBody, "parallel_tool_calls")
+	}
+	copyOpenAIChatField(chatReq, reqBody, "reasoning_effort")
+	if reasoning, ok := reqBody["reasoning"].(map[string]any); ok {
+		if effort, ok := reasoning["effort"].(string); ok && strings.TrimSpace(effort) != "" {
+			chatReq["reasoning_effort"] = normalizeOpenAIReasoningEffort(effort)
+		}
+	}
+	if maxTokens, ok := reqBody["max_tokens"]; ok {
+		chatReq["max_tokens"] = maxTokens
+	} else if maxOutputTokens, ok := reqBody["max_output_tokens"]; ok {
+		chatReq["max_tokens"] = maxOutputTokens
+	} else if maxCompletionTokens, ok := reqBody["max_completion_tokens"]; ok {
+		chatReq["max_tokens"] = maxCompletionTokens
+	}
+
+	body, err := json.Marshal(chatReq)
+	if err != nil {
+		return nil, reqModel, mappedModel, reqStream, fmt.Errorf("serialize chat completions request: %w", err)
+	}
+	return body, reqModel, mappedModel, reqStream, nil
+}
+
+func copyOpenAIChatField(dst, src map[string]any, key string) {
+	if v, ok := src[key]; ok && v != nil {
+		dst[key] = v
+	}
+}
+
+func responsesToolsToChatCompletionsTools(raw any) []map[string]any {
+	rawTools, ok := raw.([]any)
+	if !ok || len(rawTools) == 0 {
+		return nil
+	}
+
+	tools := make([]map[string]any, 0, len(rawTools))
+	for _, rawTool := range rawTools {
+		tool, ok := rawTool.(map[string]any)
+		if !ok {
+			continue
+		}
+
+		if rawFunction, ok := tool["function"].(map[string]any); ok {
+			name := stringMapField(rawFunction, "name")
+			if name == "" {
+				continue
+			}
+			function := cloneMap(rawFunction)
+			function["name"] = name
+			tools = append(tools, map[string]any{
+				"type":     "function",
+				"function": function,
+			})
+			continue
+		}
+
+		if strings.ToLower(stringMapField(tool, "type")) != "function" {
+			continue
+		}
+		name := stringMapField(tool, "name")
+		if name == "" {
+			continue
+		}
+		function := map[string]any{"name": name}
+		copyMapField(function, tool, "description")
+		copyMapField(function, tool, "parameters")
+		copyMapField(function, tool, "strict")
+		tools = append(tools, map[string]any{
+			"type":     "function",
+			"function": function,
+		})
+	}
+	return tools
+}
+
+func responsesToolChoiceToChatCompletions(raw any, tools []map[string]any) (any, bool) {
+	if raw == nil || len(tools) == 0 {
+		return nil, false
+	}
+	switch choice := raw.(type) {
+	case string:
+		normalized := strings.ToLower(strings.TrimSpace(choice))
+		switch normalized {
+		case "auto", "none", "required":
+			return normalized, true
+		default:
+			return nil, false
+		}
+	case map[string]any:
+		if rawFunction, ok := choice["function"].(map[string]any); ok {
+			name := stringMapField(rawFunction, "name")
+			if name != "" && chatToolNameExists(tools, name) {
+				return map[string]any{"type": "function", "function": map[string]any{"name": name}}, true
+			}
+			return nil, false
+		}
+		if strings.ToLower(stringMapField(choice, "type")) == "function" {
+			name := stringMapField(choice, "name")
+			if name != "" && chatToolNameExists(tools, name) {
+				return map[string]any{"type": "function", "function": map[string]any{"name": name}}, true
+			}
+		}
+	}
+	return nil, false
+}
+
+func chatToolNameExists(tools []map[string]any, name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return false
+	}
+	for _, tool := range tools {
+		function, ok := tool["function"].(map[string]any)
+		if !ok {
+			continue
+		}
+		if stringMapField(function, "name") == name {
+			return true
+		}
+	}
+	return false
+}
+
+func stringMapField(m map[string]any, key string) string {
+	if m == nil {
+		return ""
+	}
+	value, ok := m[key].(string)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(value)
+}
+
+func copyMapField(dst, src map[string]any, key string) {
+	if value, ok := src[key]; ok && value != nil {
+		dst[key] = value
+	}
+}
+
+func cloneMap(src map[string]any) map[string]any {
+	dst := make(map[string]any, len(src))
+	for key, value := range src {
+		dst[key] = value
+	}
+	return dst
+}
+
+func responsesRequestMessages(reqBody map[string]any) []map[string]any {
+	messages := make([]map[string]any, 0)
+	if instructions, _ := reqBody["instructions"].(string); strings.TrimSpace(instructions) != "" {
+		messages = append(messages, map[string]any{"role": "system", "content": strings.TrimSpace(instructions)})
+	}
+
+	if rawMessages, ok := reqBody["messages"].([]any); ok {
+		for _, raw := range rawMessages {
+			if msg := responseItemToChatMessage(raw); msg != nil {
+				messages = append(messages, msg)
+			}
+		}
+		return messages
+	}
+
+	switch input := reqBody["input"].(type) {
+	case string:
+		if strings.TrimSpace(input) != "" {
+			messages = append(messages, map[string]any{"role": "user", "content": input})
+		}
+	case []any:
+		for _, raw := range input {
+			if msg := responseItemToChatMessage(raw); msg != nil {
+				messages = append(messages, msg)
+			}
+		}
+	}
+	return messages
+}
+
+func responseItemToChatMessage(raw any) map[string]any {
+	item, ok := raw.(map[string]any)
+	if !ok {
+		if text := strings.TrimSpace(fmt.Sprint(raw)); text != "" {
+			return map[string]any{"role": "user", "content": text}
+		}
+		return nil
+	}
+
+	role := normalizeResponsesChatRole(strings.TrimSpace(fmt.Sprint(item["role"])))
+	if role == "" {
+		switch strings.TrimSpace(fmt.Sprint(item["type"])) {
+		case "message":
+			role = normalizeResponsesChatRole(strings.TrimSpace(fmt.Sprint(item["role"])))
+		case "function_call_output":
+			role = "tool"
+		default:
+			role = "user"
+		}
+	}
+
+	content := responsesContentToChatContent(item["content"])
+	if content == "" {
+		content = responsesContentToChatContent(item["text"])
+	}
+	if content == "" {
+		content = responsesContentToChatContent(item["output"])
+	}
+	if content == "" {
+		return nil
+	}
+
+	msg := map[string]any{"role": role, "content": content}
+	if role == "tool" {
+		if callID, _ := item["call_id"].(string); strings.TrimSpace(callID) != "" {
+			msg["tool_call_id"] = strings.TrimSpace(callID)
+		}
+	}
+	return msg
+}
+
+func normalizeResponsesChatRole(role string) string {
+	switch strings.ToLower(strings.TrimSpace(role)) {
+	case "system", "developer":
+		return "system"
+	case "assistant":
+		return "assistant"
+	case "tool":
+		return "tool"
+	case "user":
+		return "user"
+	default:
+		return ""
+	}
+}
+
+func responsesContentToChatContent(raw any) string {
+	switch v := raw.(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	case []any:
+		parts := make([]string, 0, len(v))
+		for _, part := range v {
+			if text := responsesContentToChatContent(part); strings.TrimSpace(text) != "" {
+				parts = append(parts, text)
+			}
+		}
+		return strings.Join(parts, "\n")
+	case map[string]any:
+		for _, key := range []string{"text", "content", "output_text", "input_text"} {
+			if text, ok := v[key].(string); ok && text != "" {
+				return text
+			}
+		}
+		if typ, _ := v["type"].(string); strings.Contains(typ, "image") {
+			return ""
+		}
+	}
+	return ""
+}
+
+func (s *OpenAIGatewayService) handleNonStreamingChatCompletionsAsResponses(ctx context.Context, resp *http.Response, c *gin.Context, originalModel string, mappedModel string) (*OpenAIUsage, error) {
+	maxBytes := resolveUpstreamResponseReadLimit(s.cfg)
+	body, err := readUpstreamResponseBodyLimited(resp.Body, maxBytes)
+	if err != nil {
+		if errors.Is(err, ErrUpstreamResponseBodyTooLarge) {
+			setOpsUpstreamError(c, http.StatusBadGateway, "upstream response too large", "")
+			c.JSON(http.StatusBadGateway, gin.H{
+				"error": gin.H{
+					"type":    "upstream_error",
+					"message": "Upstream response too large",
+				},
+			})
+		}
+		return nil, err
+	}
+
+	usage := parseChatCompletionsUsageFromBody(body)
+	content := gjson.GetBytes(body, "choices.0.message.content").String()
+	responseID := chatCompletionResponseID(body)
+	createdAt := chatCompletionCreatedAt(body)
+	responseBody, err := json.Marshal(buildResponsesCompatResponse(responseID, originalModel, "completed", content, usage, createdAt))
+	if err != nil {
+		return nil, fmt.Errorf("serialize responses compatibility response: %w", err)
+	}
+
+	writeOpenAIPassthroughResponseHeaders(c.Writer.Header(), resp.Header, s.cfg)
+	c.Data(resp.StatusCode, "application/json", responseBody)
+	return usage, nil
+}
+
+func (s *OpenAIGatewayService) handleStreamingChatCompletionsAsResponses(
+	ctx context.Context,
+	resp *http.Response,
+	c *gin.Context,
+	account *Account,
+	startTime time.Time,
+	originalModel string,
+	mappedModel string,
+) (*openaiStreamingResultPassthrough, error) {
+	writeOpenAIPassthroughResponseHeaders(c.Writer.Header(), resp.Header, s.cfg)
+
+	c.Header("Content-Type", "text/event-stream")
+	c.Header("Cache-Control", "no-cache")
+	c.Header("Connection", "keep-alive")
+	c.Header("X-Accel-Buffering", "no")
+	if v := resp.Header.Get("x-request-id"); v != "" {
+		c.Header("x-request-id", v)
+	}
+
+	w := c.Writer
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		return nil, errors.New("streaming not supported")
+	}
+
+	usage := &OpenAIUsage{}
+	var firstTokenMs *int
+	clientDisconnected := false
+	sawDone := false
+	upstreamRequestID := strings.TrimSpace(resp.Header.Get("x-request-id"))
+	responseID := newResponsesCompatID()
+	createdAt := time.Now().Unix()
+	var text strings.Builder
+
+	writeEvent := func(event string, payload any) {
+		if clientDisconnected {
+			return
+		}
+		if err := writeResponsesSSEEvent(w, event, payload); err != nil {
+			clientDisconnected = true
+			logger.LegacyPrintf("service.openai_gateway", "[OpenAI responses->chat] Client disconnected during streaming, continue draining upstream for usage: account=%d", account.ID)
+			return
+		}
+		flusher.Flush()
+	}
+
+	writeEvent("response.created", map[string]any{
+		"type":     "response.created",
+		"response": buildResponsesCompatResponse(responseID, originalModel, "in_progress", "", nil, createdAt),
+	})
+	writeEvent("response.output_item.added", map[string]any{
+		"type":         "response.output_item.added",
+		"output_index": 0,
+		"item":         buildResponsesCompatMessageItem("msg_"+responseID, "in_progress", ""),
+	})
+	writeEvent("response.content_part.added", map[string]any{
+		"type":          "response.content_part.added",
+		"output_index":  0,
+		"content_index": 0,
+		"part":          map[string]any{"type": "output_text", "text": "", "annotations": []any{}},
+	})
+
+	scanner := bufio.NewScanner(resp.Body)
+	maxLineSize := defaultMaxLineSize
+	if s.cfg != nil && s.cfg.Gateway.MaxLineSize > 0 {
+		maxLineSize = s.cfg.Gateway.MaxLineSize
+	}
+	scanBuf := getSSEScannerBuf64K()
+	scanner.Buffer(scanBuf[:0], maxLineSize)
+	defer putSSEScannerBuf64K(scanBuf)
+
+	for scanner.Scan() {
+		line := scanner.Text()
+		data, ok := extractOpenAISSEDataLine(line)
+		if !ok {
+			continue
+		}
+		trimmedData := strings.TrimSpace(data)
+		if trimmedData == "" {
+			continue
+		}
+		if trimmedData == "[DONE]" {
+			sawDone = true
+			continue
+		}
+		if firstTokenMs == nil {
+			ms := int(time.Since(startTime).Milliseconds())
+			firstTokenMs = &ms
+		}
+		s.parseChatCompletionsSSEUsage(trimmedData, usage)
+		delta := gjson.Get(trimmedData, "choices.0.delta.content").String()
+		if delta == "" {
+			delta = gjson.Get(trimmedData, "choices.0.delta.reasoning_content").String()
+		}
+		if delta == "" {
+			continue
+		}
+		text.WriteString(delta)
+		writeEvent("response.output_text.delta", map[string]any{
+			"type":          "response.output_text.delta",
+			"output_index":  0,
+			"content_index": 0,
+			"delta":         delta,
+		})
+	}
+	if err := scanner.Err(); err != nil {
+		if clientDisconnected {
+			logger.LegacyPrintf("service.openai_gateway", "[OpenAI responses->chat] Upstream read error after client disconnect: account=%d err=%v", account.ID, err)
+			return &openaiStreamingResultPassthrough{usage: usage, firstTokenMs: firstTokenMs}, nil
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			logger.LegacyPrintf("service.openai_gateway",
+				"[OpenAI responses->chat] stream read canceled: account=%d request_id=%s err=%v ctx_err=%v",
+				account.ID,
+				upstreamRequestID,
+				err,
+				ctx.Err(),
+			)
+			return &openaiStreamingResultPassthrough{usage: usage, firstTokenMs: firstTokenMs}, nil
+		}
+		if errors.Is(err, bufio.ErrTooLong) {
+			logger.LegacyPrintf("service.openai_gateway", "[OpenAI responses->chat] SSE line too long: account=%d max_size=%d error=%v", account.ID, maxLineSize, err)
+			return &openaiStreamingResultPassthrough{usage: usage, firstTokenMs: firstTokenMs}, err
+		}
+		return &openaiStreamingResultPassthrough{usage: usage, firstTokenMs: firstTokenMs}, fmt.Errorf("stream read error: %w", err)
+	}
+	if !sawDone && ctx.Err() == nil {
+		logger.FromContext(ctx).With(
+			zap.String("component", "service.openai_gateway"),
+			zap.Int64("account_id", account.ID),
+			zap.String("upstream_request_id", upstreamRequestID),
+		).Info("OpenAI responses->chat upstream stream ended without [DONE]")
+	}
+
+	finalText := text.String()
+	writeEvent("response.output_text.done", map[string]any{
+		"type":          "response.output_text.done",
+		"output_index":  0,
+		"content_index": 0,
+		"text":          finalText,
+	})
+	writeEvent("response.content_part.done", map[string]any{
+		"type":          "response.content_part.done",
+		"output_index":  0,
+		"content_index": 0,
+		"part":          map[string]any{"type": "output_text", "text": finalText, "annotations": []any{}},
+	})
+	writeEvent("response.output_item.done", map[string]any{
+		"type":         "response.output_item.done",
+		"output_index": 0,
+		"item":         buildResponsesCompatMessageItem("msg_"+responseID, "completed", finalText),
+	})
+	writeEvent("response.completed", map[string]any{
+		"type":     "response.completed",
+		"response": buildResponsesCompatResponse(responseID, originalModel, "completed", finalText, usage, createdAt),
+	})
+	if !clientDisconnected {
+		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
+		flusher.Flush()
+	}
+
+	return &openaiStreamingResultPassthrough{usage: usage, firstTokenMs: firstTokenMs}, nil
+}
+
+func writeResponsesSSEEvent(w io.Writer, event string, payload any) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, body)
+	return err
+}
+
+func chatCompletionResponseID(body []byte) string {
+	if id := strings.TrimSpace(gjson.GetBytes(body, "id").String()); id != "" {
+		return "resp_" + strings.TrimPrefix(id, "chatcmpl-")
+	}
+	return newResponsesCompatID()
+}
+
+func chatCompletionCreatedAt(body []byte) int64 {
+	if created := gjson.GetBytes(body, "created"); created.Exists() && created.Int() > 0 {
+		return created.Int()
+	}
+	return time.Now().Unix()
+}
+
+func newResponsesCompatID() string {
+	return fmt.Sprintf("resp_%x", time.Now().UnixNano())
+}
+
+func buildResponsesCompatResponse(id, model, status, text string, usage *OpenAIUsage, createdAt int64) map[string]any {
+	if id == "" {
+		id = newResponsesCompatID()
+	}
+	if createdAt <= 0 {
+		createdAt = time.Now().Unix()
+	}
+	response := map[string]any{
+		"id":                  id,
+		"object":              "response",
+		"created_at":          createdAt,
+		"status":              status,
+		"model":               model,
+		"output":              []any{},
+		"parallel_tool_calls": true,
+		"store":               false,
+	}
+	if text != "" || status == "completed" {
+		response["output"] = []any{buildResponsesCompatMessageItem("msg_"+id, status, text)}
+	}
+	if usage != nil {
+		response["usage"] = map[string]any{
+			"input_tokens":  usage.InputTokens,
+			"output_tokens": usage.OutputTokens,
+			"total_tokens":  usage.InputTokens + usage.OutputTokens,
+			"input_tokens_details": map[string]any{
+				"cached_tokens": usage.CacheReadInputTokens,
+			},
+		}
+	}
+	return response
+}
+
+func buildResponsesCompatMessageItem(id, status, text string) map[string]any {
+	if status == "" {
+		status = "completed"
+	}
+	return map[string]any{
+		"id":     id,
+		"type":   "message",
+		"status": status,
+		"role":   "assistant",
+		"content": []any{
+			map[string]any{
+				"type":        "output_text",
+				"text":        text,
+				"annotations": []any{},
+			},
+		},
+	}
 }
 
 func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
@@ -1460,7 +2882,7 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 	switch account.Type {
 	case AccountTypeOAuth:
 		targetURL = chatgptCodexURL
-	case AccountTypeAPIKey:
+	case AccountTypeAPIKey, AccountTypeUpstream:
 		baseURL := account.GetOpenAIBaseURL()
 		if baseURL != "" {
 			validatedURL, err := s.validateUpstreamBaseURL(baseURL)
@@ -1535,6 +2957,114 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 		req.Header.Set("user-agent", codexCLIUserAgent)
 	}
 
+	if req.Header.Get("content-type") == "" {
+		req.Header.Set("content-type", "application/json")
+	}
+
+	return req, nil
+}
+
+func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIChatCompletions(
+	ctx context.Context,
+	c *gin.Context,
+	account *Account,
+	body []byte,
+	token string,
+) (*http.Request, error) {
+	targetURL := openaiPlatformAPIChatCompletionsURL
+	baseURL := account.GetOpenAIBaseURL()
+	if baseURL != "" {
+		validatedURL, err := s.validateUpstreamBaseURL(baseURL)
+		if err != nil {
+			return nil, err
+		}
+		targetURL = buildOpenAIChatCompletionsURL(validatedURL)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+
+	allowTimeoutHeaders := s.isOpenAIPassthroughTimeoutHeadersAllowed()
+	if c != nil && c.Request != nil {
+		for key, values := range c.Request.Header {
+			lower := strings.ToLower(strings.TrimSpace(key))
+			if !isOpenAIPassthroughAllowedRequestHeader(lower, allowTimeoutHeaders) {
+				continue
+			}
+			for _, v := range values {
+				req.Header.Add(key, v)
+			}
+		}
+	}
+
+	req.Header.Del("authorization")
+	req.Header.Del("x-api-key")
+	req.Header.Del("x-goog-api-key")
+	req.Header.Set("authorization", "Bearer "+token)
+
+	customUA := account.GetOpenAIUserAgent()
+	if customUA != "" {
+		req.Header.Set("user-agent", customUA)
+	}
+	if s.cfg != nil && s.cfg.Gateway.ForceCodexCLI {
+		req.Header.Set("user-agent", codexCLIUserAgent)
+	}
+	if req.Header.Get("content-type") == "" {
+		req.Header.Set("content-type", "application/json")
+	}
+
+	return req, nil
+}
+
+func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIImagesGenerations(
+	ctx context.Context,
+	c *gin.Context,
+	account *Account,
+	body []byte,
+	token string,
+) (*http.Request, error) {
+	targetURL := openaiPlatformAPIImagesGenerationsURL
+	baseURL := account.GetOpenAIBaseURL()
+	if baseURL != "" {
+		validatedURL, err := s.validateUpstreamBaseURL(baseURL)
+		if err != nil {
+			return nil, err
+		}
+		targetURL = buildOpenAIImagesGenerationsURL(validatedURL)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+
+	allowTimeoutHeaders := s.isOpenAIPassthroughTimeoutHeadersAllowed()
+	if c != nil && c.Request != nil {
+		for key, values := range c.Request.Header {
+			lower := strings.ToLower(strings.TrimSpace(key))
+			if !isOpenAIPassthroughAllowedRequestHeader(lower, allowTimeoutHeaders) {
+				continue
+			}
+			for _, v := range values {
+				req.Header.Add(key, v)
+			}
+		}
+	}
+
+	req.Header.Del("authorization")
+	req.Header.Del("x-api-key")
+	req.Header.Del("x-goog-api-key")
+	req.Header.Set("authorization", "Bearer "+token)
+
+	customUA := account.GetOpenAIUserAgent()
+	if customUA != "" {
+		req.Header.Set("user-agent", customUA)
+	}
+	if s.cfg != nil && s.cfg.Gateway.ForceCodexCLI {
+		req.Header.Set("user-agent", codexCLIUserAgent)
+	}
 	if req.Header.Get("content-type") == "" {
 		req.Header.Set("content-type", "application/json")
 	}
@@ -1790,6 +3320,142 @@ func (s *OpenAIGatewayService) handleNonStreamingResponsePassthrough(
 	return usage, nil
 }
 
+func (s *OpenAIGatewayService) handleStreamingChatCompletionsResponse(
+	ctx context.Context,
+	resp *http.Response,
+	c *gin.Context,
+	account *Account,
+	startTime time.Time,
+	originalModel string,
+	mappedModel string,
+) (*openaiStreamingResultPassthrough, error) {
+	writeOpenAIPassthroughResponseHeaders(c.Writer.Header(), resp.Header, s.cfg)
+
+	c.Header("Content-Type", "text/event-stream")
+	c.Header("Cache-Control", "no-cache")
+	c.Header("Connection", "keep-alive")
+	c.Header("X-Accel-Buffering", "no")
+	if v := resp.Header.Get("x-request-id"); v != "" {
+		c.Header("x-request-id", v)
+	}
+
+	w := c.Writer
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		return nil, errors.New("streaming not supported")
+	}
+
+	usage := &OpenAIUsage{}
+	var firstTokenMs *int
+	clientDisconnected := false
+	sawDone := false
+	upstreamRequestID := strings.TrimSpace(resp.Header.Get("x-request-id"))
+	needModelReplace := originalModel != mappedModel
+
+	scanner := bufio.NewScanner(resp.Body)
+	maxLineSize := defaultMaxLineSize
+	if s.cfg != nil && s.cfg.Gateway.MaxLineSize > 0 {
+		maxLineSize = s.cfg.Gateway.MaxLineSize
+	}
+	scanBuf := getSSEScannerBuf64K()
+	scanner.Buffer(scanBuf[:0], maxLineSize)
+	defer putSSEScannerBuf64K(scanBuf)
+
+	for scanner.Scan() {
+		line := scanner.Text()
+		if data, ok := extractOpenAISSEDataLine(line); ok {
+			trimmedData := strings.TrimSpace(data)
+			if trimmedData == "[DONE]" {
+				sawDone = true
+			}
+			if firstTokenMs == nil && trimmedData != "" && trimmedData != "[DONE]" {
+				ms := int(time.Since(startTime).Milliseconds())
+				firstTokenMs = &ms
+			}
+			s.parseChatCompletionsSSEUsage(data, usage)
+			if needModelReplace {
+				line = s.replaceModelInSSELine(line, mappedModel, originalModel)
+			}
+		}
+
+		if !clientDisconnected {
+			if _, err := fmt.Fprintln(w, line); err != nil {
+				clientDisconnected = true
+				logger.LegacyPrintf("service.openai_gateway", "[OpenAI chat/completions] Client disconnected during streaming, continue draining upstream for usage: account=%d", account.ID)
+			} else {
+				flusher.Flush()
+			}
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		if clientDisconnected {
+			logger.LegacyPrintf("service.openai_gateway", "[OpenAI chat/completions] Upstream read error after client disconnect: account=%d err=%v", account.ID, err)
+			return &openaiStreamingResultPassthrough{usage: usage, firstTokenMs: firstTokenMs}, nil
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			logger.LegacyPrintf("service.openai_gateway",
+				"[OpenAI chat/completions] stream read canceled: account=%d request_id=%s err=%v ctx_err=%v",
+				account.ID,
+				upstreamRequestID,
+				err,
+				ctx.Err(),
+			)
+			return &openaiStreamingResultPassthrough{usage: usage, firstTokenMs: firstTokenMs}, nil
+		}
+		if errors.Is(err, bufio.ErrTooLong) {
+			logger.LegacyPrintf("service.openai_gateway", "[OpenAI chat/completions] SSE line too long: account=%d max_size=%d error=%v", account.ID, maxLineSize, err)
+			return &openaiStreamingResultPassthrough{usage: usage, firstTokenMs: firstTokenMs}, err
+		}
+		return &openaiStreamingResultPassthrough{usage: usage, firstTokenMs: firstTokenMs}, fmt.Errorf("stream read error: %w", err)
+	}
+	if !clientDisconnected && !sawDone && ctx.Err() == nil {
+		logger.FromContext(ctx).With(
+			zap.String("component", "service.openai_gateway"),
+			zap.Int64("account_id", account.ID),
+			zap.String("upstream_request_id", upstreamRequestID),
+		).Info("OpenAI chat/completions upstream stream ended without [DONE]")
+	}
+
+	return &openaiStreamingResultPassthrough{usage: usage, firstTokenMs: firstTokenMs}, nil
+}
+
+func (s *OpenAIGatewayService) handleNonStreamingChatCompletionsResponse(
+	ctx context.Context,
+	resp *http.Response,
+	c *gin.Context,
+	originalModel string,
+	mappedModel string,
+) (*OpenAIUsage, error) {
+	maxBytes := resolveUpstreamResponseReadLimit(s.cfg)
+	body, err := readUpstreamResponseBodyLimited(resp.Body, maxBytes)
+	if err != nil {
+		if errors.Is(err, ErrUpstreamResponseBodyTooLarge) {
+			setOpsUpstreamError(c, http.StatusBadGateway, "upstream response too large", "")
+			c.JSON(http.StatusBadGateway, gin.H{
+				"error": gin.H{
+					"type":    "upstream_error",
+					"message": "Upstream response too large",
+				},
+			})
+		}
+		return nil, err
+	}
+
+	usage := parseChatCompletionsUsageFromBody(body)
+	if originalModel != mappedModel {
+		body = s.replaceModelInResponseBody(body, mappedModel, originalModel)
+	}
+
+	writeOpenAIPassthroughResponseHeaders(c.Writer.Header(), resp.Header, s.cfg)
+
+	contentType := resp.Header.Get("Content-Type")
+	if contentType == "" {
+		contentType = "application/json"
+	}
+	c.Data(resp.StatusCode, contentType, body)
+	return usage, nil
+}
+
 func writeOpenAIPassthroughResponseHeaders(dst http.Header, src http.Header, cfg *config.Config) {
 	if dst == nil || src == nil {
 		return
@@ -1845,7 +3511,7 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 	case AccountTypeOAuth:
 		// OAuth accounts use ChatGPT internal API
 		targetURL = chatgptCodexURL
-	case AccountTypeAPIKey:
+	case AccountTypeAPIKey, AccountTypeUpstream:
 		// API Key accounts use Platform API or custom base URL
 		baseURL := account.GetOpenAIBaseURL()
 		if baseURL == "" {
@@ -2380,6 +4046,35 @@ func (s *OpenAIGatewayService) parseSSEUsage(data string, usage *OpenAIUsage) {
 	usage.CacheReadInputTokens = int(gjson.Get(data, "response.usage.input_tokens_details.cached_tokens").Int())
 }
 
+func (s *OpenAIGatewayService) parseChatCompletionsSSEUsage(data string, usage *OpenAIUsage) {
+	if usage == nil || data == "" || data == "[DONE]" {
+		return
+	}
+	if !strings.Contains(data, `"usage"`) || !gjson.Get(data, "usage").Exists() {
+		return
+	}
+	if promptTokens := gjson.Get(data, "usage.prompt_tokens"); promptTokens.Exists() {
+		usage.InputTokens = int(promptTokens.Int())
+	}
+	if completionTokens := gjson.Get(data, "usage.completion_tokens"); completionTokens.Exists() {
+		usage.OutputTokens = int(completionTokens.Int())
+	}
+	if cachedTokens := gjson.Get(data, "usage.prompt_tokens_details.cached_tokens"); cachedTokens.Exists() {
+		usage.CacheReadInputTokens = int(cachedTokens.Int())
+	}
+}
+
+func parseChatCompletionsUsageFromBody(body []byte) *OpenAIUsage {
+	usage := &OpenAIUsage{}
+	if len(body) == 0 || !gjson.GetBytes(body, "usage").Exists() {
+		return usage
+	}
+	usage.InputTokens = int(gjson.GetBytes(body, "usage.prompt_tokens").Int())
+	usage.OutputTokens = int(gjson.GetBytes(body, "usage.completion_tokens").Int())
+	usage.CacheReadInputTokens = int(gjson.GetBytes(body, "usage.prompt_tokens_details.cached_tokens").Int())
+	return usage
+}
+
 func (s *OpenAIGatewayService) handleNonStreamingResponse(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, originalModel, mappedModel string) (*OpenAIUsage, error) {
 	maxBytes := resolveUpstreamResponseReadLimit(s.cfg)
 	body, err := readUpstreamResponseBodyLimited(resp.Body, maxBytes)
@@ -2582,6 +4277,114 @@ func buildOpenAIResponsesURL(base string) string {
 	return normalized + "/v1/responses"
 }
 
+func buildOpenAIChatCompletionsURL(base string) string {
+	normalized := strings.TrimRight(strings.TrimSpace(base), "/")
+	if strings.HasSuffix(normalized, "/chat/completions") {
+		return normalized
+	}
+	if strings.HasSuffix(normalized, "/v1") {
+		return normalized + "/chat/completions"
+	}
+	return normalized + "/v1/chat/completions"
+}
+
+func buildOpenAIImagesGenerationsURL(base string) string {
+	normalized := strings.TrimRight(strings.TrimSpace(base), "/")
+	if strings.HasSuffix(normalized, "/images/generations") {
+		return normalized
+	}
+	if strings.HasSuffix(normalized, "/v1") {
+		return normalized + "/images/generations"
+	}
+	return normalized + "/v1/images/generations"
+}
+
+func isOpenAIImageGeneration4KRequest(reqBody map[string]any) bool {
+	if reqBody == nil {
+		return false
+	}
+	for _, field := range []string{"size", "image_size", "resolution"} {
+		raw, ok := reqBody[field].(string)
+		if !ok {
+			continue
+		}
+		normalized := strings.ToLower(strings.TrimSpace(raw))
+		normalized = strings.ReplaceAll(normalized, " ", "")
+		normalized = strings.ReplaceAll(normalized, "_", "")
+		normalized = strings.ReplaceAll(normalized, "-", "")
+		normalized = strings.ReplaceAll(normalized, "*", "x")
+		switch normalized {
+		case "4k", "4096", "4096x4096", "4096x2160", "2160x4096", "3840", "3840x2160", "2160x3840":
+			return true
+		}
+	}
+	return false
+}
+
+func openAIImageGenerationBillingSize(reqBody map[string]any) string {
+	if isOpenAIImageGeneration4KRequest(reqBody) {
+		return "4K"
+	}
+	if reqBody == nil {
+		return "2K"
+	}
+	for _, field := range []string{"size", "image_size", "resolution"} {
+		raw, ok := reqBody[field].(string)
+		if !ok {
+			continue
+		}
+		normalized := strings.ToLower(strings.TrimSpace(raw))
+		normalized = strings.ReplaceAll(normalized, " ", "")
+		normalized = strings.ReplaceAll(normalized, "_", "")
+		normalized = strings.ReplaceAll(normalized, "-", "")
+		normalized = strings.ReplaceAll(normalized, "*", "x")
+		switch normalized {
+		case "1k", "1024", "1024x1024":
+			return "1K"
+		case "2k", "2048", "2048x2048", "1536x1024", "1024x1536":
+			return "2K"
+		}
+	}
+	return "2K"
+}
+
+func openAIImageGenerationCount(reqBody map[string]any) int {
+	if reqBody == nil {
+		return 1
+	}
+	switch v := reqBody["n"].(type) {
+	case int:
+		if v > 0 {
+			return v
+		}
+	case int64:
+		if v > 0 {
+			return int(v)
+		}
+	case float64:
+		if v > 0 {
+			return int(v)
+		}
+	case json.Number:
+		n, err := v.Int64()
+		if err == nil && n > 0 {
+			return int(n)
+		}
+	}
+	return 1
+}
+
+func isOpenAIImageGenerationAliasOrDefault(reqModel, mappedModel string) bool {
+	for _, model := range []string{reqModel, mappedModel} {
+		normalized := strings.ToLower(strings.TrimSpace(model))
+		switch normalized {
+		case openai.ImageGenerationTestModel, openai.ImageGenerationDefaultModel, "gpt-image-2-1k", "gpt-image-1.5", "gpt-5.5":
+			return true
+		}
+	}
+	return false
+}
+
 func (s *OpenAIGatewayService) replaceModelInResponseBody(body []byte, fromModel, toModel string) []byte {
 	// 使用 gjson/sjson 精确替换 model 字段，避免全量 JSON 反序列化
 	if m := gjson.GetBytes(body, "model"); m.Exists() && m.Str == fromModel {
@@ -2621,23 +4424,35 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		actualInputTokens = 0
 	}
 
-	// Calculate cost
-	tokens := UsageTokens{
-		InputTokens:         actualInputTokens,
-		OutputTokens:        result.Usage.OutputTokens,
-		CacheCreationTokens: result.Usage.CacheCreationInputTokens,
-		CacheReadTokens:     result.Usage.CacheReadInputTokens,
-	}
-
 	// Get rate multiplier
 	multiplier := s.cfg.Default.RateMultiplier
 	if apiKey.GroupID != nil && apiKey.Group != nil {
 		multiplier = apiKey.Group.RateMultiplier
 	}
 
-	cost, err := s.billingService.CalculateCost(result.Model, tokens, multiplier)
-	if err != nil {
-		cost = &CostBreakdown{ActualCost: 0}
+	var cost *CostBreakdown
+	if result.ImageCount > 0 {
+		var groupConfig *ImagePriceConfig
+		if apiKey.Group != nil {
+			groupConfig = &ImagePriceConfig{
+				Price1K: apiKey.Group.ImagePrice1K,
+				Price2K: apiKey.Group.ImagePrice2K,
+				Price4K: apiKey.Group.ImagePrice4K,
+			}
+		}
+		cost = s.billingService.CalculateImageCost(result.Model, result.ImageSize, result.ImageCount, groupConfig, multiplier)
+	} else {
+		tokens := UsageTokens{
+			InputTokens:         actualInputTokens,
+			OutputTokens:        result.Usage.OutputTokens,
+			CacheCreationTokens: result.Usage.CacheCreationInputTokens,
+			CacheReadTokens:     result.Usage.CacheReadInputTokens,
+		}
+		var err error
+		cost, err = s.billingService.CalculateCost(result.Model, tokens, multiplier)
+		if err != nil {
+			cost = &CostBreakdown{ActualCost: 0}
+		}
 	}
 
 	// Determine billing type
@@ -2649,6 +4464,10 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 
 	// Create usage log
 	durationMs := int(result.Duration.Milliseconds())
+	var imageSize *string
+	if result.ImageSize != "" {
+		imageSize = &result.ImageSize
+	}
 	accountRateMultiplier := account.BillingRateMultiplier()
 	usageLog := &UsageLog{
 		UserID:                user.ID,
@@ -2673,6 +4492,8 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		Stream:                result.Stream,
 		DurationMs:            &durationMs,
 		FirstTokenMs:          result.FirstTokenMs,
+		ImageCount:            result.ImageCount,
+		ImageSize:             imageSize,
 		CreatedAt:             time.Now(),
 	}
 
@@ -2965,7 +4786,8 @@ func extractOpenAIRequestMetaFromBody(body []byte) (model string, stream bool, p
 }
 
 // normalizeOpenAIPassthroughOAuthBody 将透传 OAuth 请求体收敛为旧链路关键行为：
-// 1) store=false 2) stream=true
+// 1) 删除 ChatGPT internal API 不支持的顶层 Responses 参数
+// 2) store=false 3) stream=true
 func normalizeOpenAIPassthroughOAuthBody(body []byte) ([]byte, bool, error) {
 	if len(body) == 0 {
 		return body, false, nil
@@ -2973,6 +4795,18 @@ func normalizeOpenAIPassthroughOAuthBody(body []byte) ([]byte, bool, error) {
 
 	normalized := body
 	changed := false
+
+	for _, field := range openAIChatGPTInternalUnsupportedFields {
+		if value := gjson.GetBytes(normalized, field); !value.Exists() {
+			continue
+		}
+		next, err := sjson.DeleteBytes(normalized, field)
+		if err != nil {
+			return body, false, fmt.Errorf("normalize passthrough body delete %s: %w", field, err)
+		}
+		normalized = next
+		changed = true
+	}
 
 	if store := gjson.GetBytes(normalized, "store"); !store.Exists() || store.Type != gjson.False {
 		next, err := sjson.SetBytes(normalized, "store", false)

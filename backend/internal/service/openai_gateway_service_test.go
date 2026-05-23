@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,17 +14,32 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/gin-gonic/gin"
+	gocache "github.com/patrickmn/go-cache"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 // 编译期接口断言
 var _ AccountRepository = (*stubOpenAIAccountRepo)(nil)
 var _ GatewayCache = (*stubGatewayCache)(nil)
 
+type captureOpenAIUsageLogRepo struct {
+	UsageLogRepository
+	log *UsageLog
+}
+
+func (r *captureOpenAIUsageLogRepo) Create(ctx context.Context, log *UsageLog) (bool, error) {
+	copied := *log
+	r.log = &copied
+	return true, nil
+}
+
 type stubOpenAIAccountRepo struct {
 	AccountRepository
-	accounts []Account
+	accounts      []Account
+	setErrorCalls int
 }
 
 func (r stubOpenAIAccountRepo) GetByID(ctx context.Context, id int64) (*Account, error) {
@@ -178,6 +194,23 @@ func (c stubConcurrencyCache) GetAccountWaitingCount(ctx context.Context, accoun
 type stubGatewayCache struct {
 	sessionBindings map[string]int64
 	deletedSessions map[string]int
+}
+
+type imageScopeAwareAccountRepo struct {
+	stubOpenAIAccountRepo
+	setErrorCalls int
+}
+
+func (r *imageScopeAwareAccountRepo) SetError(ctx context.Context, id int64, errorMsg string) error {
+	r.setErrorCalls++
+	for i := range r.accounts {
+		if r.accounts[i].ID == id {
+			r.accounts[i].Status = StatusError
+			r.accounts[i].ErrorMessage = errorMsg
+			return nil
+		}
+	}
+	return nil
 }
 
 func (c *stubGatewayCache) GetSessionAccountID(ctx context.Context, groupID int64, sessionHash string) (int64, error) {
@@ -1135,6 +1168,99 @@ func TestOpenAIInvalidBaseURLWhenAllowlistDisabled(t *testing.T) {
 	}
 }
 
+func TestOpenAIUpstreamBuildsResponsesRequest(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cfg := &config.Config{
+		Security: config.SecurityConfig{
+			URLAllowlist: config.URLAllowlistConfig{Enabled: false},
+		},
+	}
+	svc := &OpenAIGatewayService{cfg: cfg}
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+
+	account := &Account{
+		Platform: PlatformOpenAI,
+		Type:     AccountTypeUpstream,
+		Credentials: map[string]any{
+			"api_key":  "sk-upstream",
+			"base_url": "https://upstream.example.com/v1",
+		},
+	}
+
+	token, tokenType, err := svc.GetAccessToken(c.Request.Context(), account)
+	require.NoError(t, err)
+	require.Equal(t, "sk-upstream", token)
+	require.Equal(t, "apikey", tokenType)
+
+	req, err := svc.buildUpstreamRequest(c.Request.Context(), c, account, []byte("{}"), token, false, "", false)
+	require.NoError(t, err)
+	require.Equal(t, "https://upstream.example.com/v1/responses", req.URL.String())
+	require.Equal(t, "Bearer sk-upstream", req.Header.Get("authorization"))
+}
+
+func TestOpenAIUpstreamBuildsChatCompletionsRequest(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cfg := &config.Config{
+		Security: config.SecurityConfig{
+			URLAllowlist: config.URLAllowlistConfig{Enabled: false},
+		},
+	}
+	svc := &OpenAIGatewayService{cfg: cfg}
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+
+	account := &Account{
+		Platform: PlatformOpenAI,
+		Type:     AccountTypeUpstream,
+		Credentials: map[string]any{
+			"api_key":  "sk-upstream",
+			"base_url": "https://upstream.example.com/v1",
+		},
+		Extra: map[string]any{
+			"openai_chat_completions_upstream": true,
+		},
+	}
+
+	require.True(t, account.IsOpenAIChatCompletionsUpstreamEnabled())
+	req, err := svc.buildUpstreamRequestOpenAIChatCompletions(c.Request.Context(), c, account, []byte("{}"), "sk-upstream")
+	require.NoError(t, err)
+	require.Equal(t, "https://upstream.example.com/v1/chat/completions", req.URL.String())
+	require.Equal(t, "Bearer sk-upstream", req.Header.Get("authorization"))
+}
+
+func TestOpenAIUpstreamBuildsImagesGenerationsRequest(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cfg := &config.Config{
+		Security: config.SecurityConfig{
+			URLAllowlist: config.URLAllowlistConfig{Enabled: false},
+		},
+	}
+	svc := &OpenAIGatewayService{cfg: cfg}
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+
+	account := &Account{
+		Platform: PlatformOpenAI,
+		Type:     AccountTypeUpstream,
+		Credentials: map[string]any{
+			"api_key":  "sk-upstream",
+			"base_url": "https://upstream.example.com/v1",
+		},
+	}
+
+	req, err := svc.buildUpstreamRequestOpenAIImagesGenerations(c.Request.Context(), c, account, []byte("{}"), "sk-upstream")
+	require.NoError(t, err)
+	require.Equal(t, "https://upstream.example.com/v1/images/generations", req.URL.String())
+	require.Equal(t, "Bearer sk-upstream", req.Header.Get("authorization"))
+}
+
 func TestOpenAIValidateUpstreamBaseURLDisabledRequiresHTTPS(t *testing.T) {
 	cfg := &config.Config{
 		Security: config.SecurityConfig{
@@ -1521,4 +1647,622 @@ func TestHandleOAuthSSEToJSON_NoFinalResponseKeepsSSEBody(t *testing.T) {
 	require.Equal(t, 0, usage.InputTokens)
 	require.Contains(t, rec.Header().Get("Content-Type"), "text/event-stream")
 	require.Contains(t, rec.Body.String(), `data: {"type":"response.in_progress"`)
+}
+
+func TestForwardResponsesViaChatCompletions_NonStreaming(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	upstream := &httpUpstreamRecorder{
+		resp: &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}, "X-Request-Id": []string{"req-chat"}},
+			Body: io.NopCloser(strings.NewReader(`{
+				"id":"chatcmpl-abc",
+				"object":"chat.completion",
+				"created":1777612709,
+				"model":"gpt-5.5",
+				"choices":[{"index":0,"message":{"role":"assistant","content":"pong"},"finish_reason":"stop"}],
+				"usage":{"prompt_tokens":7,"completion_tokens":5,"total_tokens":12,"prompt_tokens_details":{"cached_tokens":2}}
+			}`)),
+		},
+	}
+	svc := &OpenAIGatewayService{
+		cfg:          &config.Config{Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{Enabled: false}}},
+		httpUpstream: upstream,
+	}
+	account := &Account{
+		ID:       12,
+		Platform: PlatformOpenAI,
+		Type:     AccountTypeAPIKey,
+		Credentials: map[string]any{
+			"api_key":       "sk-upstream",
+			"base_url":      "https://upstream.example.com/v1",
+			"model_mapping": map[string]any{"gpt-5.5": "gpt-5.5"},
+		},
+		Extra: map[string]any{"openai_chat_completions_upstream": true},
+	}
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	body := []byte(`{"model":"gpt-5.5","input":"ping","max_output_tokens":8,"stream":false}`)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	result, err := svc.Forward(context.Background(), c, account, body)
+	require.NoError(t, err)
+	require.Equal(t, "req-chat", result.RequestID)
+	require.Equal(t, 7, result.Usage.InputTokens)
+	require.Equal(t, 5, result.Usage.OutputTokens)
+	require.Equal(t, "https://upstream.example.com/v1/chat/completions", upstream.lastReq.URL.String())
+	require.JSONEq(t, `{"model":"gpt-5.5","messages":[{"role":"user","content":"ping"}],"max_tokens":8,"stream":false}`, string(upstream.lastBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), `"object":"response"`)
+	require.Contains(t, rec.Body.String(), `"text":"pong"`)
+	require.Contains(t, rec.Body.String(), `"input_tokens":7`)
+}
+
+func TestForwardImagesGenerations_MapsImage2ToGPTImage2(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	upstream := &httpUpstreamRecorder{
+		resp: &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}, "X-Request-Id": []string{"req-image"}},
+			Body:       io.NopCloser(strings.NewReader(`{"created":1777612709,"data":[{"b64_json":"abc"}]}`)),
+		},
+	}
+	svc := &OpenAIGatewayService{
+		cfg:          &config.Config{Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{Enabled: false}}},
+		httpUpstream: upstream,
+	}
+	account := &Account{
+		ID:       12,
+		Platform: PlatformOpenAI,
+		Type:     AccountTypeAPIKey,
+		Credentials: map[string]any{
+			"api_key":       "sk-upstream",
+			"base_url":      "https://upstream.example.com/v1",
+			"model_mapping": map[string]any{"image2": "gpt-image-2"},
+		},
+	}
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	body := []byte(`{"model":"image2","prompt":"draw a cat","size":"1024x1024"}`)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	result, err := svc.ForwardImagesGenerations(context.Background(), c, account, body)
+	require.NoError(t, err)
+	require.Equal(t, "req-image", result.RequestID)
+	require.Equal(t, "image2", result.Model)
+	require.Equal(t, 1, result.ImageCount)
+	require.Equal(t, "1K", result.ImageSize)
+	require.Equal(t, "https://upstream.example.com/v1/images/generations", upstream.lastReq.URL.String())
+	require.Equal(t, "Bearer sk-upstream", upstream.lastReq.Header.Get("authorization"))
+	require.Equal(t, "gpt-image-2", gjson.GetBytes(upstream.lastBody, "model").String())
+	require.NotEqual(t, "gpt-image-1.5", gjson.GetBytes(upstream.lastBody, "model").String())
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.JSONEq(t, `{"created":1777612709,"data":[{"b64_json":"abc"}]}`, rec.Body.String())
+}
+
+func TestForwardImagesGenerations_ViaResponsesConvertsRequestAndResponse(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	for _, size := range []string{"3840x2160", "2160x3840"} {
+		t.Run(size, func(t *testing.T) {
+			upstream := &httpUpstreamRecorder{
+				resp: &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"text/event-stream"}, "X-Request-Id": []string{"req-image-responses"}},
+					Body: io.NopCloser(strings.NewReader(strings.Join([]string{
+						`data: {"type":"response.image_generation_call.partial_image","partial_image_b64":"abc"}`,
+						`data: {"type":"response.completed","response":{"usage":{"input_tokens":3,"output_tokens":1,"input_tokens_details":{"cached_tokens":0}}}}`,
+						`data: [DONE]`,
+						``,
+					}, "\n\n"))),
+				},
+			}
+			svc := &OpenAIGatewayService{
+				cfg:          &config.Config{Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{Enabled: false}}},
+				httpUpstream: upstream,
+			}
+			account := &Account{
+				ID:       12,
+				Platform: PlatformOpenAI,
+				Type:     AccountTypeAPIKey,
+				Credentials: map[string]any{
+					"api_key":  "sk-upstream",
+					"base_url": "https://upstream.example.com/v1",
+					"model_mapping": map[string]any{
+						"image2":  "gpt-image-2",
+						"gpt-5.5": "gpt-5.5",
+					},
+				},
+				Extra: map[string]any{"openai_images_via_responses": true},
+			}
+
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			body := []byte(fmt.Sprintf(`{"model":"image2","prompt":"draw a cat","size":%q}`, size))
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewReader(body))
+			c.Request.Header.Set("Content-Type", "application/json")
+
+			result, err := svc.ForwardImagesGenerations(context.Background(), c, account, body)
+			require.NoError(t, err)
+			require.Equal(t, "req-image-responses", result.RequestID)
+			require.Equal(t, "image2", result.Model)
+			require.Equal(t, 3, result.Usage.InputTokens)
+			require.Equal(t, 1, result.Usage.OutputTokens)
+			require.Equal(t, 1, result.ImageCount)
+			require.Equal(t, "4K", result.ImageSize)
+			require.Equal(t, "https://upstream.example.com/v1/responses", upstream.lastReq.URL.String())
+			require.Equal(t, "Bearer sk-upstream", upstream.lastReq.Header.Get("authorization"))
+			require.Equal(t, "text/event-stream", upstream.lastReq.Header.Get("accept"))
+			require.Equal(t, "gpt-5.5", gjson.GetBytes(upstream.lastBody, "model").String())
+			require.Equal(t, "draw a cat", gjson.GetBytes(upstream.lastBody, "input").String())
+			require.True(t, gjson.GetBytes(upstream.lastBody, "stream").Bool())
+			require.Equal(t, "image_generation", gjson.GetBytes(upstream.lastBody, "tools.0.type").String())
+			require.Equal(t, size, gjson.GetBytes(upstream.lastBody, "tools.0.size").String())
+			require.Equal(t, http.StatusOK, rec.Code)
+			require.Equal(t, "abc", gjson.Get(rec.Body.String(), "data.0.b64_json").String())
+		})
+	}
+}
+
+func TestOpenAIRecordUsage_ImagesUseImageBilling(t *testing.T) {
+	price4K := 0.25
+	groupID := int64(8)
+	repo := &captureOpenAIUsageLogRepo{}
+	svc := &OpenAIGatewayService{
+		cfg: &config.Config{
+			RunMode: config.RunModeSimple,
+			Default: config.DefaultConfig{
+				RateMultiplier: 1,
+			},
+		},
+		usageLogRepo:    repo,
+		billingService:  NewBillingService(&config.Config{}, nil),
+		deferredService: &DeferredService{},
+	}
+
+	err := svc.RecordUsage(context.Background(), &OpenAIRecordUsageInput{
+		Result: &OpenAIForwardResult{
+			RequestID:  "req-image-usage",
+			Model:      "image2",
+			ImageCount: 2,
+			ImageSize:  "4K",
+			Usage: OpenAIUsage{
+				InputTokens:  50,
+				OutputTokens: 10,
+			},
+			Duration: 100 * time.Millisecond,
+		},
+		APIKey: &APIKey{
+			ID:      101,
+			UserID:  202,
+			GroupID: &groupID,
+			Group: &Group{
+				ID:             groupID,
+				RateMultiplier: 1.5,
+				ImagePrice4K:   &price4K,
+			},
+		},
+		User:    &User{ID: 202},
+		Account: &Account{ID: 303},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, repo.log)
+	require.Equal(t, "image2", repo.log.Model)
+	require.Equal(t, 2, repo.log.ImageCount)
+	require.NotNil(t, repo.log.ImageSize)
+	require.Equal(t, "4K", *repo.log.ImageSize)
+	require.InDelta(t, 0.5, repo.log.TotalCost, 0.000001)
+	require.InDelta(t, 0.75, repo.log.ActualCost, 0.000001)
+}
+
+func TestForwardImagesGenerations_UpgradesLegacyImage2Mappings(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	for _, legacyTarget := range []string{"gpt-image-1.5", "gpt-5.5"} {
+		t.Run(legacyTarget, func(t *testing.T) {
+			upstream := &httpUpstreamRecorder{
+				resp: &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"created":1777612709,"data":[]}`)),
+				},
+			}
+			svc := &OpenAIGatewayService{
+				cfg:          &config.Config{Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{Enabled: false}}},
+				httpUpstream: upstream,
+			}
+			account := &Account{
+				ID:       12,
+				Platform: PlatformOpenAI,
+				Type:     AccountTypeAPIKey,
+				Credentials: map[string]any{
+					"api_key":       "sk-upstream",
+					"base_url":      "https://upstream.example.com/v1",
+					"model_mapping": map[string]any{"image2": legacyTarget},
+				},
+			}
+
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			body := []byte(`{"model":"image2","prompt":"draw a cat"}`)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewReader(body))
+			c.Request.Header.Set("Content-Type", "application/json")
+
+			_, err := svc.ForwardImagesGenerations(context.Background(), c, account, body)
+			require.NoError(t, err)
+			require.Equal(t, "gpt-image-2", gjson.GetBytes(upstream.lastBody, "model").String())
+		})
+	}
+}
+
+func TestForwardImagesGenerations_MapsImage2FourKSizeToGPTImage2FourK(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	for _, size := range []string{"4K", "4096x4096", "3840x2160", "2160x3840"} {
+		t.Run(size, func(t *testing.T) {
+			upstream := &httpUpstreamRecorder{
+				resp: &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"created":1777612709,"data":[]}`)),
+				},
+			}
+			svc := &OpenAIGatewayService{
+				cfg:          &config.Config{Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{Enabled: false}}},
+				httpUpstream: upstream,
+			}
+			account := &Account{
+				ID:       12,
+				Platform: PlatformOpenAI,
+				Type:     AccountTypeOAuth,
+				Credentials: map[string]any{
+					"access_token": "oauth-access-token",
+					"model_mapping": map[string]any{
+						"image2": "gpt-image-2-1k",
+					},
+				},
+			}
+
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			body := []byte(fmt.Sprintf(`{"model":"image2","prompt":"draw a cat","size":%q}`, size))
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewReader(body))
+			c.Request.Header.Set("Content-Type", "application/json")
+
+			_, err := svc.ForwardImagesGenerations(context.Background(), c, account, body)
+			require.NoError(t, err)
+			require.Equal(t, openai.ImageGeneration4KModel, gjson.GetBytes(upstream.lastBody, "model").String())
+			require.Equal(t, size, gjson.GetBytes(upstream.lastBody, "size").String())
+		})
+	}
+}
+
+func TestForwardImagesGenerations_AllowsOpenAIOAuthAccounts(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	upstream := &httpUpstreamRecorder{
+		resp: &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}, "X-Request-Id": []string{"req-image-oauth"}},
+			Body:       io.NopCloser(strings.NewReader(`{"created":1777612709,"data":[{"url":"https://example.com/image.png"}]}`)),
+		},
+	}
+	svc := &OpenAIGatewayService{
+		cfg:          &config.Config{Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{Enabled: false}}},
+		httpUpstream: upstream,
+	}
+	account := &Account{
+		ID:       18,
+		Platform: PlatformOpenAI,
+		Type:     AccountTypeOAuth,
+		Credentials: map[string]any{
+			"access_token": "oauth-access-token",
+			"model_mapping": map[string]any{
+				"image2": "gpt-image-2-1k",
+			},
+		},
+	}
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	body := []byte(`{"model":"image2","prompt":"draw a fox","size":"1024x1024"}`)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	result, err := svc.ForwardImagesGenerations(context.Background(), c, account, body)
+	require.NoError(t, err)
+	require.Equal(t, "req-image-oauth", result.RequestID)
+	require.Equal(t, "image2", result.Model)
+	require.Equal(t, "https://api.openai.com/v1/images/generations", upstream.lastReq.URL.String())
+	require.Equal(t, "Bearer oauth-access-token", upstream.lastReq.Header.Get("authorization"))
+	require.Equal(t, "gpt-image-2-1k", gjson.GetBytes(upstream.lastBody, "model").String())
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.JSONEq(t, `{"created":1777612709,"data":[{"url":"https://example.com/image.png"}]}`, rec.Body.String())
+}
+
+func TestBuildChatCompletionsBodyFromResponses_ConvertsTools(t *testing.T) {
+	account := &Account{
+		Credentials: map[string]any{
+			"model_mapping": map[string]any{"gpt-5.5": "gpt-5.5"},
+		},
+	}
+	reqBody := map[string]any{
+		"model":  "gpt-5.5",
+		"input":  "ping",
+		"stream": true,
+		"tools": []any{
+			map[string]any{
+				"type":        "function",
+				"name":        "do_work",
+				"description": "Run work",
+				"parameters":  map[string]any{"type": "object"},
+				"strict":      true,
+			},
+			map[string]any{"type": "web_search_preview"},
+			map[string]any{"type": "function", "name": ""},
+		},
+		"tool_choice":         map[string]any{"type": "function", "name": "do_work"},
+		"parallel_tool_calls": true,
+	}
+
+	body, originalModel, mappedModel, stream, err := buildChatCompletionsBodyFromResponses(account, reqBody)
+	require.NoError(t, err)
+	require.Equal(t, "gpt-5.5", originalModel)
+	require.Equal(t, "gpt-5.5", mappedModel)
+	require.True(t, stream)
+	require.JSONEq(t, `{
+		"model":"gpt-5.5",
+		"messages":[{"role":"user","content":"ping"}],
+		"stream":true,
+		"stream_options":{"include_usage":true},
+		"tools":[{"type":"function","function":{"name":"do_work","description":"Run work","parameters":{"type":"object"},"strict":true}}],
+		"tool_choice":{"type":"function","function":{"name":"do_work"}},
+		"parallel_tool_calls":true
+	}`, string(body))
+}
+
+func TestForwardResponsesViaChatCompletions_Streaming(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	upstream := &httpUpstreamRecorder{
+		resp: &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+			Body: io.NopCloser(strings.NewReader(strings.Join([]string{
+				`data: {"id":"chatcmpl-abc","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"po"}}]}`,
+				`data: {"id":"chatcmpl-abc","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"ng"}}]}`,
+				`data: {"id":"chatcmpl-abc","object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2,"prompt_tokens_details":{"cached_tokens":1}}}`,
+				`data: [DONE]`,
+				``,
+			}, "\n\n"))),
+		},
+	}
+	svc := &OpenAIGatewayService{
+		cfg:          &config.Config{Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{Enabled: false}}},
+		httpUpstream: upstream,
+	}
+	account := &Account{
+		ID:       12,
+		Platform: PlatformOpenAI,
+		Type:     AccountTypeAPIKey,
+		Credentials: map[string]any{
+			"api_key":  "sk-upstream",
+			"base_url": "https://upstream.example.com/v1",
+		},
+		Extra: map[string]any{"openai_chat_completions_upstream": true},
+	}
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	body := []byte(`{"model":"gpt-5.5","input":"ping","stream":true}`)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	result, err := svc.Forward(context.Background(), c, account, body)
+	require.NoError(t, err)
+	require.True(t, result.Stream)
+	require.Equal(t, 3, result.Usage.InputTokens)
+	require.Equal(t, 2, result.Usage.OutputTokens)
+	require.Contains(t, string(upstream.lastBody), `"stream_options":{"include_usage":true}`)
+	out := rec.Body.String()
+	require.Contains(t, out, "response.output_text.delta")
+	require.Contains(t, out, `"delta":"po"`)
+	require.Contains(t, out, `"delta":"ng"`)
+	require.Contains(t, out, "response.completed")
+	require.Contains(t, out, "data: [DONE]")
+}
+
+func TestForwardImagesGenerations_UsesGlobalProxyForAPIKeyWhenConfigured(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	upstream := &httpUpstreamRecorder{
+		resp: &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}, "X-Request-Id": []string{"req-image-proxy"}},
+			Body:       io.NopCloser(strings.NewReader(`{"created":1777612709,"data":[{"url":"https://example.com/image.png"}]}`)),
+		},
+	}
+	svc := &OpenAIGatewayService{
+		cfg: &config.Config{
+			Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{Enabled: false}},
+			Gateway:  config.GatewayConfig{OpenAIImageProxyURL: "http://127.0.0.1:10808", OpenAIImageProxyScope: "images_only"},
+		},
+		httpUpstream: upstream,
+	}
+	account := &Account{
+		ID:       19,
+		Platform: PlatformOpenAI,
+		Type:     AccountTypeAPIKey,
+		Credentials: map[string]any{
+			"api_key": "sk-upstream",
+			"model_mapping": map[string]any{
+				"gpt-image-2": "gpt-image-2",
+			},
+		},
+	}
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	body := []byte(`{"model":"image2","prompt":"draw a fox","size":"1024x1024"}`)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	result, err := svc.ForwardImagesGenerations(context.Background(), c, account, body)
+	require.NoError(t, err)
+	require.Equal(t, "req-image-proxy", result.RequestID)
+	require.Equal(t, "http://127.0.0.1:10808", upstream.lastProxy)
+}
+
+func TestForwardImagesGenerations_DoesNotUseImagesOnlyGlobalProxyForOAuth(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	upstream := &httpUpstreamRecorder{
+		resp: &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}, "X-Request-Id": []string{"req-image-oauth-no-proxy"}},
+			Body:       io.NopCloser(strings.NewReader(`{"created":1777612709,"data":[{"url":"https://example.com/image.png"}]}`)),
+		},
+	}
+	svc := &OpenAIGatewayService{
+		cfg: &config.Config{
+			Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{Enabled: false}},
+			Gateway:  config.GatewayConfig{OpenAIImageProxyURL: "http://127.0.0.1:10808", OpenAIImageProxyScope: "images_only"},
+		},
+		httpUpstream: upstream,
+	}
+	account := &Account{
+		ID:       20,
+		Platform: PlatformOpenAI,
+		Type:     AccountTypeOAuth,
+		Credentials: map[string]any{
+			"access_token": "oauth-access-token",
+		},
+	}
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	body := []byte(`{"model":"image2","prompt":"draw a fox","size":"1024x1024"}`)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	_, err := svc.ForwardImagesGenerations(context.Background(), c, account, body)
+	require.NoError(t, err)
+	require.Empty(t, upstream.lastProxy)
+}
+
+func TestSupportsOpenAIModelForEndpoint_ImageProbeRejectsIncompatibleAPIKeyAccounts(t *testing.T) {
+	account := &Account{
+		Platform: PlatformOpenAI,
+		Type:     AccountTypeAPIKey,
+		Credentials: map[string]any{
+			"base_url": "http://127.0.0.1:11434/v1",
+			"model_mapping": map[string]any{
+				"gpt-5.5": "gpt-5.5",
+			},
+		},
+	}
+
+	require.False(t, account.SupportsOpenAIModelForEndpoint(openai.ImageGenerationTestModel, OpenAIUpstreamEndpointImagesGenerations))
+}
+
+func TestSupportsOpenAIModelForEndpoint_ImageProbeAllowsMappedCompatibleAccounts(t *testing.T) {
+	account := &Account{
+		Platform: PlatformOpenAI,
+		Type:     AccountTypeAPIKey,
+		Credentials: map[string]any{
+			"base_url": "https://compatible.example.com/v1",
+			"model_mapping": map[string]any{
+				"image2":      "gpt-image-2",
+				"gpt-image-2": "gpt-image-2",
+			},
+		},
+	}
+
+	require.True(t, account.SupportsOpenAIModelForEndpoint(openai.ImageGenerationTestModel, OpenAIUpstreamEndpointImagesGenerations))
+}
+
+func TestIsOpenAIImageScopeDeniedError(t *testing.T) {
+	body := []byte(`{"error":{"message":"Missing scopes: api.model.images.request"}}`)
+	require.True(t, isOpenAIImageScopeDeniedError(http.StatusUnauthorized, body))
+	require.True(t, isOpenAIImageScopeDeniedError(http.StatusForbidden, body))
+	require.False(t, isOpenAIImageScopeDeniedError(http.StatusTooManyRequests, body))
+	require.False(t, isOpenAIImageScopeDeniedError(http.StatusUnauthorized, []byte(`{"error":{"message":"invalid token"}}`)))
+}
+
+func TestOpenAISelectAccountForModelWithExclusionsForEndpoint_SkipsImageDeniedOnlyForImages(t *testing.T) {
+	repo := &stubOpenAIAccountRepo{
+		accounts: []Account{
+			{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true, Concurrency: 1},
+			{ID: 2, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true, Concurrency: 1},
+		},
+	}
+	svc := &OpenAIGatewayService{
+		accountRepo:      repo,
+		cache:            &stubGatewayCache{},
+		imageDeniedCache: gocache.New(time.Minute, time.Minute),
+	}
+	svc.markImageEndpointAccountDenied(1)
+
+	imageAccount, err := svc.SelectAccountForModelWithExclusionsForEndpoint(context.Background(), nil, "", openai.ImageGenerationTestModel, nil, OpenAIUpstreamEndpointImagesGenerations)
+	require.NoError(t, err)
+	require.NotNil(t, imageAccount)
+	require.Equal(t, int64(2), imageAccount.ID)
+
+	responseAccount, err := svc.SelectAccountForModelWithExclusionsForEndpoint(context.Background(), nil, "", "gpt-5.2", nil, OpenAIUpstreamEndpointResponses)
+	require.NoError(t, err)
+	require.NotNil(t, responseAccount)
+	require.Equal(t, int64(1), responseAccount.ID)
+}
+
+func TestForwardImagesGenerations_ImageScopeFailureMarksImageDeniedWithoutSetError(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	repo := &imageScopeAwareAccountRepo{
+		stubOpenAIAccountRepo: stubOpenAIAccountRepo{accounts: []Account{
+			{
+				ID:          31,
+				Name:        "oauth-image-scope-miss",
+				Platform:    PlatformOpenAI,
+				Type:        AccountTypeOAuth,
+				Status:      StatusActive,
+				Schedulable: true,
+				Concurrency: 1,
+				Credentials: map[string]any{
+					"access_token": "oauth-access-token",
+				},
+			},
+		}},
+	}
+	upstream := &httpUpstreamRecorder{
+		resp: &http.Response{
+			StatusCode: http.StatusUnauthorized,
+			Header:     http.Header{"Content-Type": []string{"application/json"}, "X-Request-Id": []string{"req-image-scope-miss"}},
+			Body:       io.NopCloser(strings.NewReader(`{"error":{"message":"Missing scopes: api.model.images.request"}}`)),
+		},
+	}
+	svc := &OpenAIGatewayService{
+		accountRepo:      repo,
+		cache:            &stubGatewayCache{},
+		cfg:              &config.Config{Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{Enabled: false}}},
+		rateLimitService: NewRateLimitService(repo, nil, &config.Config{}, nil, nil),
+		httpUpstream:     upstream,
+		imageDeniedCache: gocache.New(time.Minute, time.Minute),
+	}
+	account := &repo.accounts[0]
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	body := []byte(`{"model":"image2","prompt":"draw a fox","size":"1024x1024"}`)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	_, err := svc.ForwardImagesGenerations(context.Background(), c, account, body)
+	require.Error(t, err)
+	var failoverErr *UpstreamFailoverError
+	require.ErrorAs(t, err, &failoverErr)
+	require.Equal(t, http.StatusUnauthorized, failoverErr.StatusCode)
+	require.True(t, svc.isImageEndpointAccountDenied(account.ID, OpenAIUpstreamEndpointImagesGenerations))
+	require.Equal(t, 0, repo.setErrorCalls)
+	require.Equal(t, StatusActive, repo.accounts[0].Status)
 }

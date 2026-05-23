@@ -364,6 +364,10 @@ type GatewayConfig struct {
 	// OpenAIPassthroughAllowTimeoutHeaders: OpenAI 透传模式是否放行客户端超时头
 	// 关闭（默认）可避免 x-stainless-timeout 等头导致上游提前断流。
 	OpenAIPassthroughAllowTimeoutHeaders bool `mapstructure:"openai_passthrough_allow_timeout_headers"`
+	// OpenAIImageProxyURL configures the optional proxy used for OpenAI image requests.
+	OpenAIImageProxyURL string `mapstructure:"openai_image_proxy_url"`
+	// OpenAIImageProxyScope controls where OpenAIImageProxyURL applies: images_only or all_openai.
+	OpenAIImageProxyScope string `mapstructure:"openai_image_proxy_scope"`
 
 	// HTTP 上游连接池配置（性能优化：支持高并发场景调优）
 	// MaxIdleConns: 所有主机的最大空闲连接总数
@@ -1157,6 +1161,8 @@ func setDefaults() {
 	viper.SetDefault("gateway.max_account_switches_gemini", 3)
 	viper.SetDefault("gateway.force_codex_cli", false)
 	viper.SetDefault("gateway.openai_passthrough_allow_timeout_headers", false)
+	viper.SetDefault("gateway.openai_image_proxy_url", "")
+	viper.SetDefault("gateway.openai_image_proxy_scope", "images_only")
 	viper.SetDefault("gateway.antigravity_fallback_cooldown_minutes", 1)
 	viper.SetDefault("gateway.antigravity_extra_retries", 10)
 	viper.SetDefault("gateway.max_body_size", int64(100*1024*1024))
